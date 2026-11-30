@@ -1,5 +1,20 @@
 import { describe, expect, it } from "vitest";
-import { closeTab, formatSize, ideLink, languageOf, NO_TABS, openTab, runOfPath } from "./model";
+import {
+  closeTab,
+  closeTabsUnder,
+  formatSize,
+  ideLink,
+  isUnder,
+  joinPath,
+  languageOf,
+  movedPath,
+  nameProblem,
+  NO_TABS,
+  openTab,
+  parentOf,
+  renameTabs,
+  runOfPath,
+} from "./model";
 
 describe("the page's rules", () => {
   it("reads the Run of its deep link and writes it back", () => {
@@ -35,5 +50,29 @@ describe("the page's rules", () => {
     expect(tabs).toEqual({ open: ["b"], active: "b" }); // the left one at the end
     expect(closeTab(openTab(tabs, "x"), "b")).toEqual({ open: ["x"], active: "x" });
     expect(closeTab({ open: ["b"], active: "b" }, "b")).toEqual(NO_TABS);
+  });
+
+  it("follows a rename and a deletion in the paths and the tabs", () => {
+    expect(isUnder("src/lib.rs", "src")).toBe(true);
+    expect(isUnder("src2/lib.rs", "src")).toBe(false);
+    expect(movedPath("src/a/b.rs", "src/a", "src/z")).toBe("src/z/b.rs");
+    expect(movedPath("other.rs", "src", "lib")).toBe("other.rs");
+    expect(parentOf("src/lib.rs")).toBe("src");
+    expect(parentOf("Cargo.toml")).toBe("");
+    expect(joinPath("", "a.rs")).toBe("a.rs");
+    expect(joinPath("src", "a.rs")).toBe("src/a.rs");
+    const tabs = { open: ["src/a.rs", "src/b.rs", "Cargo.toml"], active: "src/b.rs" };
+    expect(renameTabs(tabs, "src", "lib")).toEqual({ open: ["lib/a.rs", "lib/b.rs", "Cargo.toml"], active: "lib/b.rs" });
+    expect(closeTabsUnder(tabs, "src")).toEqual({ open: ["Cargo.toml"], active: "Cargo.toml" });
+  });
+
+  it("refuses a name that is empty, leaves its folder or names .git", () => {
+    expect(nameProblem("notes.md")).toBeNull();
+    expect(nameProblem("docs/adr/0004.md")).toBeNull();
+    expect(nameProblem("  ")).toBe("Nom vide");
+    expect(nameProblem("/etc/passwd")).toBe("Chemin relatif attendu");
+    expect(nameProblem("../out")).toBe("Nom invalide");
+    expect(nameProblem("a//b")).toBe("Nom invalide");
+    expect(nameProblem(".git")).toBe(".git est réservé");
   });
 });

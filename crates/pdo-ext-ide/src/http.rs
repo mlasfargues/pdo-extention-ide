@@ -2,23 +2,34 @@
 //! `/ext/ide/v1/…`, the UI bundle and its icon. Every route of a Run takes its
 //! id in the path and paths relative to its worktree.
 //!
-//! - `GET /v1/runs/{run}`: `{run, branch}`;
+//! - `GET /v1/runs/{run}`: `{run, branch, writable, read_only_reason}`, the
+//!   write decided as the write routes decide it;
 //! - `GET /v1/runs/{run}/tree?path=<dir>&ignored=<bool>`: the entries of one
 //!   folder (the worktree itself without `path`), a [`Listing`](crate::workspace::Listing);
-//! - `GET /v1/runs/{run}/file?path=<file>`: a [`FileContent`](crate::workspace::FileContent).
+//! - `GET /v1/runs/{run}/file?path=<file>`: a [`FileContent`](crate::workspace::FileContent);
+//! - `PUT /v1/runs/{run}/file` `{path, content, fingerprint, force}`: the save,
+//!   guarded by the Empreinte read (ADR-0003); the file as now on disk;
+//! - `POST /v1/runs/{run}/entries` `{path, kind: "file"|"dir"}`: a creation
+//!   (201, the [`Entry`](crate::workspace::Entry));
+//! - `POST /v1/runs/{run}/entries/rename` `{from, to}`: the entry renamed;
+//! - `DELETE /v1/runs/{run}/entries?path=<path>`: a deletion (204).
+//!
+//! Every write asks the one decision point [`access::decide_write`] first.
 //!
 //! Errors: `{"error": <slug>, "message"}` with `invalid` (400), `path_refused`
-//! (403: out of the worktree, `.git`), `not_found` (404), `internal` (500); a
-//! refusal of the Host is the core's, 403 `{"error": "operation_refused",
+//! (403: out of the worktree, `.git`), `not_found` (404), `exists` (409),
+//! `conflict` (409, with the Empreinte on disk now, `null` when the file is
+//! gone), `not_editable` (422: binary, over 1 Mo, ignored), `internal` (500);
+//! a refusal of the Host is the core's, 403 `{"error": "operation_refused",
 //! "message", "reason", "sentence"}`, before anything is read.
 
 use std::sync::Arc;
 
-use pdo_extension_api::axum::extract::rejection::QueryRejection;
+use pdo_extension_api::axum::extract::rejection::{JsonRejection, QueryRejection};
 use pdo_extension_api::axum::extract::{Path, Query, State};
 use pdo_extension_api::axum::http::StatusCode;
 use pdo_extension_api::axum::response::{IntoResponse, Response};
-use pdo_extension_api::axum::routing::get;
+use pdo_extension_api::axum::routing::{get, post};
 use pdo_extension_api::axum::{Extension, Json, Router};
 use pdo_extension_api::serde_json::json;
 use pdo_extension_api::{Actor, Host};
@@ -27,7 +38,7 @@ use serde::Deserialize;
 use crate::access::{self, Refused};
 use crate::path_guard::{PathError, SafePath, Worktree};
 use crate::ui;
-use crate::workspace::{self, ReadError};
+use crate::workspace::{self, NewKind, ReadError, Save, WriteError};
 
 /// The versions of the API this router serves.
 pub const VERSIONS: &[&str] = &["v1"];
@@ -45,7 +56,9 @@ pub fn router(host: Arc<dyn Host>) -> Router {
         .route(ui::ICON_PATH, get(ui::icon))
         .route("/v1/runs/{run}", get(run))
         .route("/v1/runs/{run}/tree", get(tree))
-        .route("/v1/runs/{run}/file", get(file))
+        .route("/v1/runs/{run}/file", get(file).put(save))
+        .route("/v1/runs/{run}/entries", post(create).delete(delete))
+        .route("/v1/runs/{run}/entries/rename", post(rename))
         .with_state(Arc::new(Api { host }))
 }
 
@@ -63,7 +76,33 @@ pub enum ApiError {
     Refused(Refused),
     Path(PathError),
     Invalid(String),
+    Conflict(Option<String>),
+    NotEditable(String),
     Internal(String),
+}
+
+impl From<WriteError> for ApiError {
+    fn from(error: WriteError) -> Self {
+        match error {
+            WriteError::Path(error) => ApiError::Path(error),
+            WriteError::WrongKind(message) => ApiError::Invalid(message.to_string()),
+            WriteError::Conflict { fingerprint } => ApiError::Conflict(fingerprint),
+            WriteError::NotEditable(message) => ApiError::NotEditable(message.to_string()),
+            WriteError::Io(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                ApiError::Path(PathError::NotFound)
+            }
+            WriteError::Io(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+                ApiError::Path(PathError::Exists)
+            }
+            WriteError::Io(error) => ApiError::Internal(error.to_string()),
+        }
+    }
+}
+
+impl From<JsonRejection> for ApiError {
+    fn from(rejection: JsonRejection) -> Self {
+        ApiError::Invalid(rejection.body_text())
+    }
 }
 
 impl From<Refused> for ApiError {
@@ -119,7 +158,29 @@ impl IntoResponse for ApiError {
             ApiError::Path(PathError::Refused(refusal)) => {
                 error(StatusCode::FORBIDDEN, "path_refused", refusal.to_string())
             }
+            ApiError::Path(PathError::Exists) => error(
+                StatusCode::CONFLICT,
+                "exists",
+                "something is already at this path in the worktree",
+            ),
+            ApiError::Path(PathError::NotAFolder) => error(
+                StatusCode::BAD_REQUEST,
+                "invalid",
+                "nothing can be created or removed at this path",
+            ),
             ApiError::Invalid(message) => error(StatusCode::BAD_REQUEST, "invalid", message),
+            ApiError::Conflict(fingerprint) => (
+                StatusCode::CONFLICT,
+                Json(json!({
+                    "error": "conflict",
+                    "message": "the file changed on disk since it was read",
+                    "fingerprint": fingerprint,
+                })),
+            )
+                .into_response(),
+            ApiError::NotEditable(message) => {
+                error(StatusCode::UNPROCESSABLE_ENTITY, "not_editable", message)
+            }
             ApiError::Internal(message) => {
                 error(StatusCode::INTERNAL_SERVER_ERROR, "internal", message)
             }
@@ -153,10 +214,36 @@ async fn guarded<T: Send + 'static>(
     .map_err(|e| ApiError::Internal(e.to_string()))?
 }
 
-/// `GET /v1/runs/{run}`: the Run's id and branch.
+/// The worktree of `run`, opened for writing by `caller` (the decision point
+/// asked), and the work done on it off the async threads.
+async fn writing<T: Send + 'static>(
+    api: &Api,
+    caller: Caller,
+    run: &str,
+    work: impl FnOnce(&Worktree) -> Result<T, WriteError> + Send + 'static,
+) -> Result<T, ApiError> {
+    let worktree = access::open_for_write(api.host.as_ref(), &actor(caller), run)?;
+    tokio::task::spawn_blocking(move || {
+        let worktree = Worktree::open(&worktree.path).map_err(|_| PathError::NotFound)?;
+        Ok(work(&worktree)?)
+    })
+    .await
+    .map_err(|e| ApiError::Internal(e.to_string()))?
+}
+
+/// `GET /v1/runs/{run}`: the Run's id and branch, and whether the caller may
+/// write (else the sentence the page shows in its read-only banner).
 async fn run(State(api): State<Arc<Api>>, caller: Caller, Path(run): Path<String>) -> Answer {
-    let worktree = access::open_for_read(api.host.as_ref(), &actor(caller), &run)?;
-    Ok(Json(json!({ "run": run, "branch": worktree.branch })).into_response())
+    let actor = actor(caller);
+    let worktree = access::open_for_read(api.host.as_ref(), &actor, &run)?;
+    let write = access::decide_write(api.host.as_ref(), &actor, &run);
+    Ok(Json(json!({
+        "run": run,
+        "branch": worktree.branch,
+        "writable": write.is_ok(),
+        "read_only_reason": write.err().map(|denied| denied.sentence().to_string()),
+    }))
+    .into_response())
 }
 
 #[derive(Debug, Deserialize)]
@@ -198,4 +285,99 @@ async fn file(
     let Query(query) = query?;
     let content = guarded(&api, caller, &run, query.path, workspace::read).await?;
     Ok(Json(content).into_response())
+}
+
+#[derive(Debug, Deserialize)]
+struct SaveBody {
+    path: String,
+    content: String,
+    /// The Empreinte read when the file was opened.
+    #[serde(default)]
+    fingerprint: Option<String>,
+    /// « Écraser avec ma version ».
+    #[serde(default)]
+    force: bool,
+}
+
+/// `PUT /v1/runs/{run}/file`: the save, refused with `conflict` when the file
+/// changed on disk since its Empreinte was read, unless `force`.
+async fn save(
+    State(api): State<Arc<Api>>,
+    caller: Caller,
+    Path(run): Path<String>,
+    body: Result<Json<SaveBody>, JsonRejection>,
+) -> Answer {
+    let Json(body) = body?;
+    if body.fingerprint.is_none() && !body.force {
+        return Err(ApiError::Invalid(
+            "a save names the Empreinte it was read with, or forces".into(),
+        ));
+    }
+    let content = writing(&api, caller, &run, move |worktree| {
+        let save = Save {
+            content: body.content,
+            expected: body.fingerprint,
+            force: body.force,
+        };
+        workspace::save(worktree, &body.path, save)
+    })
+    .await?;
+    Ok(Json(content).into_response())
+}
+
+#[derive(Debug, Deserialize)]
+struct CreateBody {
+    path: String,
+    kind: NewKind,
+}
+
+/// `POST /v1/runs/{run}/entries`: an empty file or a folder.
+async fn create(
+    State(api): State<Arc<Api>>,
+    caller: Caller,
+    Path(run): Path<String>,
+    body: Result<Json<CreateBody>, JsonRejection>,
+) -> Answer {
+    let Json(body) = body?;
+    let entry = writing(&api, caller, &run, move |worktree| {
+        workspace::create(worktree, &body.path, body.kind)
+    })
+    .await?;
+    Ok((StatusCode::CREATED, Json(entry)).into_response())
+}
+
+#[derive(Debug, Deserialize)]
+struct RenameBody {
+    from: String,
+    to: String,
+}
+
+/// `POST /v1/runs/{run}/entries/rename`: a file or a folder renamed or moved.
+async fn rename(
+    State(api): State<Arc<Api>>,
+    caller: Caller,
+    Path(run): Path<String>,
+    body: Result<Json<RenameBody>, JsonRejection>,
+) -> Answer {
+    let Json(body) = body?;
+    let entry = writing(&api, caller, &run, move |worktree| {
+        workspace::rename(worktree, &body.from, &body.to)
+    })
+    .await?;
+    Ok(Json(entry).into_response())
+}
+
+/// `DELETE /v1/runs/{run}/entries?path=`: a file, or a folder and all it holds.
+async fn delete(
+    State(api): State<Arc<Api>>,
+    caller: Caller,
+    Path(run): Path<String>,
+    query: Result<Query<FileQuery>, QueryRejection>,
+) -> Answer {
+    let Query(query) = query?;
+    writing(&api, caller, &run, move |worktree| {
+        workspace::delete(worktree, &query.path)
+    })
+    .await?;
+    Ok(StatusCode::NO_CONTENT.into_response())
 }

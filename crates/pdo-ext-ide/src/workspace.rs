@@ -1,7 +1,9 @@
 //! What the IDE lite reads of a Worktree du Run: the entries of a folder (the
 //! tree, one folder at a time, `.git` never, the Fichiers ignorés flagged or
 //! left out), and a file (its text, its Empreinte, whether it is binary or
-//! over 1 Mo).
+//! over 1 Mo); and what it writes there: a save guarded by the Empreinte
+//! (ADR-0003), the creation, the rename and the deletion of a file or folder.
+//! A binary file, one over 1 Mo and a Fichier ignoré are never written.
 //!
 //! Blocking (the disk, `git check-ignore`): the routes call it off the async
 //! threads.
@@ -12,11 +14,13 @@ use std::fs::{self, File};
 use std::io::{self, Read, Write};
 use std::path::Path;
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicU64, Ordering as AtomicOrdering};
+use std::sync::Mutex;
 
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
-use crate::path_guard::{SafePath, Worktree, GIT_DIR};
+use crate::path_guard::{PathError, SafePath, Worktree, GIT_DIR};
 
 /// The largest file the IDE lite shows: 1 Mo. Past it, the file is listed and
 /// fingerprinted, never sent.
@@ -85,6 +89,243 @@ impl From<io::Error> for ReadError {
     fn from(error: io::Error) -> Self {
         ReadError::Io(error)
     }
+}
+
+/// What writing in the worktree may fail on.
+#[derive(Debug)]
+pub enum WriteError {
+    /// The path guard refused the path, or found nothing, or something there.
+    Path(PathError),
+    /// A folder where a file was expected, or the other way round; an empty
+    /// name; a folder moved into itself.
+    WrongKind(&'static str),
+    /// The file changed on disk since it was read: its Empreinte now (`None`:
+    /// it is gone).
+    Conflict {
+        fingerprint: Option<String>,
+    },
+    /// A binary file, one over 1 Mo or a Fichier ignoré: never written.
+    NotEditable(&'static str),
+    Io(io::Error),
+}
+
+impl From<io::Error> for WriteError {
+    fn from(error: io::Error) -> Self {
+        WriteError::Io(error)
+    }
+}
+
+impl From<PathError> for WriteError {
+    fn from(error: PathError) -> Self {
+        WriteError::Path(error)
+    }
+}
+
+impl From<ReadError> for WriteError {
+    fn from(error: ReadError) -> Self {
+        match error {
+            ReadError::WrongKind(message) => WriteError::WrongKind(message),
+            ReadError::Io(error) => WriteError::Io(error),
+        }
+    }
+}
+
+/// Why a file is not editable.
+pub const NOT_EDITABLE_IGNORED: &str = "the file is ignored by git: shown read-only";
+pub const NOT_EDITABLE_BINARY: &str = "the file is binary: not editable";
+pub const NOT_EDITABLE_TOO_LARGE: &str = "the file is over 1 Mo: not editable";
+
+/// The writes of the IDE lite, one at a time: an Empreinte compared, then the
+/// file written, with no other save of the IDE in between.
+static WRITES: Mutex<()> = Mutex::new(());
+
+fn writing() -> std::sync::MutexGuard<'static, ()> {
+    WRITES
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// How a save is made.
+#[derive(Debug, Clone, Default)]
+pub struct Save {
+    pub content: String,
+    /// The Empreinte read when the file was opened; `None` only with `force`.
+    pub expected: Option<String>,
+    /// « Écraser avec ma version »: written whatever is on disk.
+    pub force: bool,
+}
+
+/// Save `save.content` at `relative`. Refused with [`WriteError::Conflict`]
+/// when the file on disk no longer has the Empreinte `save.expected` (or is
+/// gone), unless `save.force`; a forced save of a file gone creates it again.
+/// Answers the file as now on disk.
+pub fn save(worktree: &Worktree, relative: &str, save: Save) -> Result<FileContent, WriteError> {
+    if save.content.len() as u64 > MAX_FILE_BYTES {
+        return Err(WriteError::NotEditable(NOT_EDITABLE_TOO_LARGE));
+    }
+    if save.content.as_bytes()[..save.content.len().min(BINARY_PROBE)].contains(&0) {
+        return Err(WriteError::NotEditable(NOT_EDITABLE_BINARY));
+    }
+    let _one_at_a_time = writing();
+    let target = match worktree.resolve(relative) {
+        Ok(file) => {
+            let current = read(worktree, &file)?;
+            if current.ignored {
+                return Err(WriteError::NotEditable(NOT_EDITABLE_IGNORED));
+            }
+            if current.too_large {
+                return Err(WriteError::NotEditable(NOT_EDITABLE_TOO_LARGE));
+            }
+            if current.binary {
+                return Err(WriteError::NotEditable(NOT_EDITABLE_BINARY));
+            }
+            if !save.force && save.expected.as_deref() != Some(current.fingerprint.as_str()) {
+                return Err(WriteError::Conflict {
+                    fingerprint: Some(current.fingerprint),
+                });
+            }
+            file
+        }
+        Err(PathError::NotFound) if !save.force => {
+            worktree.resolve_new(relative)?;
+            return Err(WriteError::Conflict { fingerprint: None });
+        }
+        Err(PathError::NotFound) => {
+            let file = worktree.resolve_new(relative)?;
+            refuse_ignored(worktree, &file.relative)?;
+            if let Some(parent) = file.absolute.parent() {
+                fs::create_dir_all(parent)?;
+            }
+            file
+        }
+        Err(error) => return Err(error.into()),
+    };
+    write_replacing(&target.absolute, save.content.as_bytes())?;
+    Ok(read(worktree, &target)?)
+}
+
+/// What is created.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NewKind {
+    Dir,
+    File,
+}
+
+/// Create an empty file or a folder at `relative`, with the folders missing
+/// on its way. Refused when something is there already, or when it would be
+/// a Fichier ignoré.
+pub fn create(worktree: &Worktree, relative: &str, kind: NewKind) -> Result<Entry, WriteError> {
+    let _one_at_a_time = writing();
+    let path = worktree.resolve_new(relative)?;
+    refuse_ignored(worktree, &path.relative)?;
+    match kind {
+        NewKind::Dir => fs::create_dir_all(&path.absolute)?,
+        NewKind::File => {
+            if let Some(parent) = path.absolute.parent() {
+                fs::create_dir_all(parent)?;
+            }
+            fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&path.absolute)?;
+        }
+    }
+    Ok(entry_of(&path.relative, kind == NewKind::Dir))
+}
+
+/// Rename (or move) the entry at `from` to `to`, where nothing is yet. A
+/// symbolic link is renamed itself. Refused for a Fichier ignoré, on either
+/// side.
+pub fn rename(worktree: &Worktree, from: &str, to: &str) -> Result<Entry, WriteError> {
+    let _one_at_a_time = writing();
+    let source = worktree.resolve_entry(from)?;
+    let target = worktree.resolve_new(to)?;
+    if target
+        .relative
+        .starts_with(&format!("{}/", source.relative))
+    {
+        return Err(WriteError::WrongKind("a folder cannot move into itself"));
+    }
+    refuse_ignored(worktree, &source.relative)?;
+    refuse_ignored(worktree, &target.relative)?;
+    if let Some(parent) = target.absolute.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let is_dir = worktree
+        .resolve(&source.relative)
+        .is_ok_and(|followed| followed.absolute.is_dir());
+    fs::rename(&source.absolute, &target.absolute)?;
+    Ok(entry_of(&target.relative, is_dir))
+}
+
+/// Delete the entry at `relative`: a file, a folder and all it holds, a
+/// symbolic link (itself, never its target). Refused for a Fichier ignoré.
+pub fn delete(worktree: &Worktree, relative: &str) -> Result<(), WriteError> {
+    let _one_at_a_time = writing();
+    let entry = worktree.resolve_entry(relative)?;
+    refuse_ignored(worktree, &entry.relative)?;
+    let metadata = fs::symlink_metadata(&entry.absolute)?;
+    if metadata.is_dir() {
+        fs::remove_dir_all(&entry.absolute)?;
+    } else {
+        fs::remove_file(&entry.absolute)?;
+    }
+    Ok(())
+}
+
+fn refuse_ignored(worktree: &Worktree, relative: &str) -> Result<(), WriteError> {
+    if ignored_among(worktree.root(), &[relative]).is_empty() {
+        Ok(())
+    } else {
+        Err(WriteError::NotEditable(NOT_EDITABLE_IGNORED))
+    }
+}
+
+fn entry_of(relative: &str, is_dir: bool) -> Entry {
+    Entry {
+        name: relative.rsplit('/').next().unwrap_or(relative).to_string(),
+        path: relative.to_string(),
+        kind: if is_dir {
+            EntryKind::Dir
+        } else {
+            EntryKind::File
+        },
+        ignored: false,
+    }
+}
+
+/// Write `bytes` at `path` (canonical) all at once: into a file beside it,
+/// then renamed over it, its permissions kept. A reader never sees half a
+/// file.
+fn write_replacing(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+    let folder = path.parent().ok_or_else(|| io::Error::other("no folder"))?;
+    let name = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("file");
+    let temporary = folder.join(format!(
+        ".{name}.ide-{}-{}",
+        std::process::id(),
+        COUNTER.fetch_add(1, AtomicOrdering::Relaxed)
+    ));
+    let result = (|| {
+        let mut file = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&temporary)?;
+        file.write_all(bytes)?;
+        file.sync_all()?;
+        if let Ok(metadata) = fs::metadata(path) {
+            fs::set_permissions(&temporary, metadata.permissions())?;
+        }
+        fs::rename(&temporary, path)
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(&temporary);
+    }
+    result
 }
 
 /// The entries of the folder `dir`; the Fichiers ignorés only with

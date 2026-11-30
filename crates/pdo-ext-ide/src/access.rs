@@ -1,20 +1,31 @@
-//! Who may read the files of a Run (spec IIP-1, « Opérations »): the Actor
-//! must be allowed to read the Run (`run` × `read`) **and** the Ressource of
-//! the extension (`ide/worktree` × `read`), both aimed at the Run and placed
-//! in its Projet. Then the Run must still have its worktree: an archived Run's
-//! was deleted.
+//! Who may read and who may write the files of a Run (spec IIP-1,
+//! « Opérations »): to read, the Actor must be allowed to read the Run (`run`
+//! × `read`) **and** the Ressource of the extension (`ide/worktree` ×
+//! `read`), both aimed at the Run and placed in its Projet. Then the Run must
+//! still have its worktree: an archived Run's was deleted.
+//!
+//! To write (save, create, rename, delete), the Actor must also be allowed
+//! `ide/worktree` × `write` on the Run: [`decide_write`] is the one decision
+//! point every write route goes through, and the one the page asks to know
+//! whether it is read-only. The core grants it when no extension of rights
+//! refuses it: without iam, whoever reads writes. The Rôles (Reader read-only)
+//! are an extension of rights' to set on this Operation.
 //!
 //! The refusals come before anything is looked at on disk: a refused Actor
 //! learns nothing of the Run's files.
 
 use pdo_extension_api::{
-    Authorization, Denied, Host, Operation, ResourceDeclaration, ResourceKind, RunWorktree, Verb,
+    Actor, Authorization, Denied, Host, Operation, ResourceDeclaration, ResourceKind, RunWorktree,
+    Verb,
 };
 
 use crate::ID;
 
 /// The kind of the extension's Ressource: the worktree of a Run.
 pub const WORKTREE: &str = "worktree";
+
+/// The verb of every write on the worktree: save, create, rename, delete.
+pub const WRITE: &str = "write";
 
 /// The verb the archived Run's toolbar button declares: always refused, with
 /// [`ARCHIVED`] (the core greys the button with that sentence; its question of
@@ -31,9 +42,12 @@ pub fn resource() -> ResourceKind {
 
 /// How the Manifest declares it to the core's catalogue.
 pub fn declaration() -> ResourceDeclaration {
-    ResourceDeclaration::new(WORKTREE, "Worktrees de Run", ["read", OPEN_ARCHIVED]).described(
-        "Les fichiers du worktree d'un Run dans l'IDE lite ; la lecture exige aussi de lire le Run",
-    )
+    ResourceDeclaration::new(WORKTREE, "Worktrees de Run", ["read", WRITE, OPEN_ARCHIVED])
+        .described(
+            "Les fichiers du worktree d'un Run dans l'IDE lite ; la lecture exige aussi de lire \
+             le Run, l'écriture (sauvegarde, création, renommage, suppression) aussi de lire les \
+             fichiers",
+        )
 }
 
 /// The extension's own decision on an Operation (its `authorize`): a gesture
@@ -68,13 +82,32 @@ pub enum Refused {
     UnknownRun,
 }
 
+/// The Operation of writing in the worktree of `run`.
+pub fn write_operation(host: &dyn Host, run: &str) -> Operation {
+    Operation::new(resource(), Verb::Action(WRITE.into()))
+        .on(run)
+        .in_projects(host.run_project(run))
+}
+
+/// The decision point of the writes: whether `actor` may write in the
+/// worktree of `run`, once they may read it. What every write route asks, and
+/// what the page shows (read-only, with the refusal's sentence).
+pub fn decide_write(host: &dyn Host, actor: &Actor, run: &str) -> Result<(), Denied> {
+    host.authorize(actor, &write_operation(host, run))
+        .into_result()
+}
+
+/// The worktree of `run` for `actor`, once the reads and the write are
+/// allowed and the worktree is on disk.
+pub fn open_for_write(host: &dyn Host, actor: &Actor, run: &str) -> Result<RunWorktree, Refused> {
+    let worktree = open_for_read(host, actor, run)?;
+    decide_write(host, actor, run).map_err(Refused::Denied)?;
+    Ok(worktree)
+}
+
 /// The worktree of `run` for `actor`, once both reads are allowed and the
 /// worktree is on disk.
-pub fn open_for_read(
-    host: &dyn Host,
-    actor: &pdo_extension_api::Actor,
-    run: &str,
-) -> Result<RunWorktree, Refused> {
+pub fn open_for_read(host: &dyn Host, actor: &Actor, run: &str) -> Result<RunWorktree, Refused> {
     let projects: Vec<String> = host.run_project(run).into_iter().collect();
     for operation in [
         Operation::new(ResourceKind::Run, Verb::Read),

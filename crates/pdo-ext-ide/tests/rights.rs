@@ -185,6 +185,6 @@ fn the_manifest_declares_the_worktree_ressource() {
     assert_eq!(manifest["resources"][0]["kind"], "worktree");
     assert_eq!(
         manifest["resources"][0]["verbs"],
-        json!(["read", "open_archived"])
+        json!(["read", "write", "open_archived"])
     );
 }

@@ -1,6 +1,7 @@
 // The editor's tabs (an extension component: the kit's `Tabs` cannot be
 // closed): icon, name, ✕ on hover and on the active tab, a `--primary` rule
-// on top of the active one; a middle click closes.
+// on top of the active one; a middle click closes. A tab modified and not
+// saved shows a dot in place of its ✕, the ✕ back on hover.
 import type { MouseEvent } from "react";
 import { FileCode, Lock, X } from "lucide-react";
 import { baseName } from "./model";
@@ -9,6 +10,8 @@ export interface EditorTab {
   path: string;
   /** A Fichier ignoré: read-only, with a lock. */
   ignored?: boolean;
+  /** Modified, not saved. */
+  dirty?: boolean;
 }
 
 export default function EditorTabs({
@@ -40,7 +43,8 @@ export default function EditorTabs({
             aria-selected={selected}
             title={tab.path}
             data-path={tab.path}
-            className={`ide-tab${selected ? " ide-tab--active" : ""}`}
+            data-dirty={tab.dirty ? "true" : undefined}
+            className={`ide-tab${selected ? " ide-tab--active" : ""}${tab.dirty ? " ide-tab--dirty" : ""}`}
             onClick={() => onSelect(tab.path)}
             onAuxClick={(event) => {
               if (event.button === 1) close(event, tab.path);
@@ -63,11 +67,12 @@ export default function EditorTabs({
               type="button"
               className="ide-tab__close"
               aria-label={`Fermer ${name}`}
-              title={`Fermer ${name} (Ctrl+W)`}
+              title={tab.dirty ? `${name} : non enregistré. Fermer (Ctrl+W)` : `Fermer ${name} (Ctrl+W)`}
               tabIndex={-1}
               onClick={(event) => close(event, tab.path)}
             >
-              <X size={12} aria-hidden="true" />
+              {tab.dirty && <span className="ide-tab__dot" aria-label="Non enregistré" />}
+              <X size={12} aria-hidden="true" className="ide-tab__x" />
             </button>
           </div>
         );

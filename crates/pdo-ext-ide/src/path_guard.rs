@@ -6,6 +6,12 @@
 //! says nothing of what exists outside the worktree. Then the path is
 //! canonicalized (symbolic links resolved) and must still be inside the
 //! worktree, and still avoid `.git`.
+//!
+//! The writes go through the same guard: [`Worktree::resolve_entry`] for an
+//! entry that exists (renamed, deleted: the entry itself, a symbolic link not
+//! followed, but refused when it points outside), [`Worktree::resolve_new`]
+//! for one that does not yet (created, the destination of a rename: its
+//! deepest existing folder canonicalized and inside the worktree).
 
 use std::fmt;
 use std::io;
@@ -21,6 +27,11 @@ pub enum PathError {
     Refused(Refusal),
     /// Nothing at this path in the worktree.
     NotFound,
+    /// Something is already at this path (a creation, a rename's destination).
+    Exists,
+    /// The path is the worktree itself, or goes through a file: nothing can be
+    /// created or removed there.
+    NotAFolder,
 }
 
 /// The reason of a refused path.
@@ -96,6 +107,58 @@ impl Worktree {
         if names_git(inside) {
             return Err(PathError::Refused(Refusal::Git));
         }
+        Ok(SafePath {
+            relative: parts.join("/"),
+            absolute,
+        })
+    }
+
+    /// The entry at `relative` itself: its folder canonicalized, its last
+    /// component kept (a symbolic link is the link, not its target). Refused
+    /// as [`Worktree::resolve`] refuses it (a link out of the worktree, a
+    /// dangling one not found). Never the worktree itself.
+    pub fn resolve_entry(&self, relative: &str) -> Result<SafePath, PathError> {
+        let safe = self.resolve(relative)?;
+        let parts = lexical(relative)?;
+        let Some((name, folders)) = parts.split_last() else {
+            return Err(PathError::NotAFolder);
+        };
+        let folder = self.resolve(&folders.join("/"))?;
+        Ok(SafePath {
+            relative: safe.relative,
+            absolute: folder.absolute.join(name),
+        })
+    }
+
+    /// A path where nothing is yet: refused lexically as [`Worktree::resolve`]
+    /// refuses, then its deepest existing ancestor must be a folder inside the
+    /// worktree (canonicalized, links resolved, never `.git`). The folders
+    /// missing in between are the caller's to create.
+    pub fn resolve_new(&self, relative: &str) -> Result<SafePath, PathError> {
+        let parts = lexical(relative)?;
+        if parts.is_empty() {
+            return Err(PathError::Exists);
+        }
+        let mut existing = parts.len();
+        while existing > 0 {
+            let joined = parts[..existing]
+                .iter()
+                .fold(self.root.clone(), |path, part| path.join(part));
+            if std::fs::symlink_metadata(&joined).is_ok() {
+                break;
+            }
+            existing -= 1;
+        }
+        if existing == parts.len() {
+            return Err(PathError::Exists);
+        }
+        let ancestor = self.resolve(&parts[..existing].join("/"))?;
+        if !ancestor.absolute.is_dir() {
+            return Err(PathError::NotAFolder);
+        }
+        let absolute = parts[existing..]
+            .iter()
+            .fold(ancestor.absolute, |path, part| path.join(part));
         Ok(SafePath {
             relative: parts.join("/"),
             absolute,

@@ -123,3 +123,48 @@ export function closeTab(state: TabsState, path: string): TabsState {
   if (state.active !== path) return { open, active: state.active };
   return { open, active: open[index] ?? open[index - 1] ?? null };
 }
+
+/** Whether `path` is `root` or inside it. */
+export function isUnder(path: string, root: string): boolean {
+  return path === root || path.startsWith(`${root}/`);
+}
+
+/** `path` once `from` is renamed `to` (itself, or inside it); unchanged otherwise. */
+export function movedPath(path: string, from: string, to: string): string {
+  return isUnder(path, from) ? `${to}${path.slice(from.length)}` : path;
+}
+
+/** The folder of `path`: `""` for the worktree. */
+export function parentOf(path: string): string {
+  const slash = path.lastIndexOf("/");
+  return slash < 0 ? "" : path.slice(0, slash);
+}
+
+/** `name` in the folder `parent` (`""`: the worktree). */
+export function joinPath(parent: string, name: string): string {
+  return parent ? `${parent}/${name}` : name;
+}
+
+/** Why `name` is not a name for a new entry, or null: empty, `.` or `..`, `.git`, a leading `/`. */
+export function nameProblem(name: string): string | null {
+  const trimmed = name.trim();
+  if (!trimmed) return "Nom vide";
+  if (trimmed.startsWith("/")) return "Chemin relatif attendu";
+  const parts = trimmed.split("/");
+  if (parts.some((part) => part === "" || part === "." || part === "..")) return "Nom invalide";
+  if (parts.includes(".git")) return ".git est réservé";
+  return null;
+}
+
+/** The tabs once `from` is renamed `to`: each tab on it or inside it follows. */
+export function renameTabs(state: TabsState, from: string, to: string): TabsState {
+  return {
+    open: state.open.map((path) => movedPath(path, from, to)),
+    active: state.active === null ? null : movedPath(state.active, from, to),
+  };
+}
+
+/** The tabs once `root` is deleted: each tab on it or inside it closed. */
+export function closeTabsUnder(state: TabsState, root: string): TabsState {
+  return state.open.filter((path) => isUnder(path, root)).reduce(closeTab, state);
+}

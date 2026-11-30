@@ -234,7 +234,12 @@ async fn the_run_says_its_branch_and_the_bundle_is_served() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(
         run,
-        json!({ "run": RUN, "branch": format!("pdo/run-{RUN}") })
+        json!({
+            "run": RUN,
+            "branch": format!("pdo/run-{RUN}"),
+            "writable": true,
+            "read_only_reason": null,
+        })
     );
     let (status, home) = api.get("/ext/ide").await;
     assert_eq!(status, StatusCode::OK);

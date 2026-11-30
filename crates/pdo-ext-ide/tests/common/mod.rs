@@ -3,8 +3,9 @@
 //! Worktree du Run, and a fake core Host that knows the Runs (their worktree,
 //! their Projet) and plays an extension of rights: an Actor given a Rôle in a
 //! Projet reads its Runs (Reader, Developer), one given none is refused, and
-//! the read of `ide/worktree` can be withheld from an Actor alone. As in the
-//! core, the Host also asks the extension's own `authorize`.
+//! the read of `ide/worktree` can be withheld from an Actor alone, and so can
+//! its write (`ide/worktree` × `write`, the decision point of every write).
+//! As in the core, the Host also asks the extension's own `authorize`.
 #![allow(dead_code)]
 
 use std::collections::{HashMap, HashSet};
@@ -19,7 +20,7 @@ use pdo_extension_api::axum::Router;
 use pdo_extension_api::serde_json::{self, Value};
 use pdo_extension_api::{
     Actor, Attributes, Authorization, EntityRef, Extension, ExtensionContext, ExtensionEvent, Host,
-    Operation, OperationApplied, ResourceKind, RunWorktree,
+    Operation, OperationApplied, ResourceKind, RunWorktree, Verb,
 };
 use tower::ServiceExt;
 
@@ -41,6 +42,7 @@ pub struct FakeHost {
     runs: Mutex<HashMap<String, (RunWorktree, Option<String>)>>,
     roles: Mutex<HashMap<String, (String, Role)>>,
     without_ide_read: Mutex<HashSet<String>>,
+    without_write: Mutex<HashSet<String>>,
     asked: Mutex<Vec<(Actor, Operation)>>,
     /// The extension, asked as the core asks every extension.
     extension: OnceLock<Arc<Ide>>,
@@ -76,11 +78,24 @@ impl FakeHost {
         self.without_ide_read.lock().unwrap().insert(key(actor));
     }
 
+    /// `actor` may read the files, not write them (what a Reader gets from
+    /// an extension of rights).
+    pub fn withhold_write(&self, actor: &Actor) {
+        self.without_write.lock().unwrap().insert(key(actor));
+    }
+
     pub fn asked(&self) -> Vec<(Actor, Operation)> {
         self.asked.lock().unwrap().clone()
     }
 
     fn rights(&self, actor: &Actor, operation: &Operation) -> Authorization {
+        if operation.resource == ResourceKind::extension("ide", "worktree")
+            && operation.verb == Verb::Action("write".into())
+            && self.without_write.lock().unwrap().contains(&key(actor))
+        {
+            return Authorization::deny("no write on ide/worktree")
+                .saying("Lecture seule : vous pouvez lire ce Run, pas le modifier.");
+        }
         let roles = self.roles.lock().unwrap();
         let Some((project, _role)) = roles.get(&key(actor)) else {
             // An Actor nobody gave a Rôle: the local operator, everything.
@@ -167,6 +182,73 @@ impl Api {
             status,
             serde_json::from_slice(&bytes).unwrap_or(Value::Null),
         )
+    }
+
+    /// `method path` with the JSON `body` (none when `Null`): the status and
+    /// the JSON body (`Null` when there is none).
+    pub async fn send(&self, method: &str, path: &str, body: Value) -> (StatusCode, Value) {
+        let builder = Request::builder().method(method).uri(path);
+        let mut request = if body.is_null() {
+            builder.body(Body::empty()).unwrap()
+        } else {
+            builder
+                .header("content-type", "application/json")
+                .body(Body::from(body.to_string()))
+                .unwrap()
+        };
+        if let Some(actor) = &self.actor {
+            request.extensions_mut().insert(actor.clone());
+        }
+        let response = self.router.clone().oneshot(request).await.unwrap();
+        let status = response.status();
+        let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        (
+            status,
+            serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+        )
+    }
+
+    /// `PUT /file`: save `content` at `path`, read with `fingerprint`.
+    pub async fn save(
+        &self,
+        path: &str,
+        content: &str,
+        fingerprint: Option<&str>,
+        force: bool,
+    ) -> (StatusCode, Value) {
+        let body = serde_json::json!({
+            "path": path, "content": content, "fingerprint": fingerprint, "force": force,
+        });
+        self.send("PUT", &format!("/ext/ide/v1/runs/{RUN}/file"), body)
+            .await
+    }
+
+    /// `POST /entries`: create a `kind` (`file`, `dir`) at `path`.
+    pub async fn create(&self, path: &str, kind: &str) -> (StatusCode, Value) {
+        let body = serde_json::json!({ "path": path, "kind": kind });
+        self.send("POST", &format!("/ext/ide/v1/runs/{RUN}/entries"), body)
+            .await
+    }
+
+    /// `POST /entries/rename`.
+    pub async fn rename(&self, from: &str, to: &str) -> (StatusCode, Value) {
+        let body = serde_json::json!({ "from": from, "to": to });
+        self.send(
+            "POST",
+            &format!("/ext/ide/v1/runs/{RUN}/entries/rename"),
+            body,
+        )
+        .await
+    }
+
+    /// `DELETE /entries?path=`.
+    pub async fn delete(&self, path: &str) -> (StatusCode, Value) {
+        self.send(
+            "DELETE",
+            &format!("/ext/ide/v1/runs/{RUN}/entries?path={}", encode(path)),
+            Value::Null,
+        )
+        .await
     }
 
     /// The entries of the folder `path` of the Run (`?ignored=1` with

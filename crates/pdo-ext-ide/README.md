@@ -5,8 +5,9 @@ L'**IDE lite** d'un Run : une page plein écran, ouverte depuis la barre du Run,
 Vocabulaire : [`CONTEXT.md`](../../CONTEXT.md) ; décisions : [`docs/adr/`](../../docs/adr/) ;
 spec : story IIP-1.
 
-État : **lecture seule** (IIP-3). L'édition (IIP-4), la vue en direct des écritures d'agent
-(IIP-5), le commit (IIP-6), Ctrl+P et la recherche (IIP-7) suivent.
+État : lecture (IIP-3) et **édition** (IIP-4). La vue en direct des écritures d'agent (IIP-5),
+le commit (IIP-6), Ctrl+P et la recherche (IIP-7) suivent ; la décision d'écriture selon le Rôle
+iam est l'objet d'IIP-8.
 
 ## Ce que fait l'extension
 
@@ -19,9 +20,23 @@ spec : story IIP-1.
 - **La page** : en-tête du shell du core (« IDE lite › nom du Run », branche, Node en cours, ✕ et
   Échap) ; barre latérale de 300 px (onglet Fichiers) avec l'arbre, la bascule des fichiers
   ignorés (œil) et « Tout replier » ; onglets d'éditeur (✕, clic milieu, Ctrl+W) ; barre de chemin
-  avec « Copier le chemin » ; CodeMirror 6 en lecture seule, thémé par les tokens du core ; barre
-  d'état (Ln/Col, langage, UTF-8, Lecture seule). Un fichier binaire ou de plus de 1 Mo n'est pas
+  avec « Copier le chemin » et « Enregistrer » ; CodeMirror 6, thémé par les tokens du core ;
+  barre d'état (Ln/Col, langage, UTF-8, état). Un fichier binaire ou de plus de 1 Mo n'est pas
   affiché (`EmptyState` avec sa taille).
+- **L'édition** : un fichier modifié montre un point dans son onglet (✕ au survol) et dans l'arbre,
+  et « ● Non enregistré · Ctrl+S » dans la barre d'état. Ctrl+S ou « Enregistrer » sauvegarde avec
+  l'Empreinte lue ; si le fichier a changé sur disque entre-temps, la `Modal` « Le fichier a changé
+  sur le disque » propose Annuler, « Recharger la version du disque » ou « Écraser avec ma
+  version » (ADR-0003). Fermer un onglet modifié, ou la page par Échap avec des fichiers non
+  enregistrés, demande confirmation (le ✕ du shell, qui appartient au core, ne peut pas être
+  intercepté ; le navigateur demande confirmation avant de quitter la page).
+- **Les actions de l'arbre** : menu « ⋯ » au survol de chaque ligne (Nouveau fichier ici et
+  Nouveau dossier ici sur un dossier, Renommer avec F2 et un champ en place, Copier le chemin,
+  Supprimer avec Suppr et une `ConfirmDialog`) ; « Nouveau fichier » et « Nouveau dossier » à la
+  racine dans l'en-tête de l'arbre.
+- **Lecture seule** : quand le serveur refuse l'écriture (`writable: false`), un `Banner` « Lecture
+  seule » avec la phrase du refus, l'éditeur non modifiable et les gestes d'écriture grisés avec
+  cette raison. Un fichier ignoré, binaire ou de plus de 1 Mo n'est jamais éditable.
 - **L'arbre** se charge dossier par dossier. `.git` n'est jamais montré. Les fichiers ignorés
   (toutes les règles de git, `git check-ignore`) sont masqués ; la bascule les montre en
   italique, avec un cadenas.
@@ -30,22 +45,36 @@ spec : story IIP-1.
 
 | Route | Réponse |
 | --- | --- |
-| `GET /v1/runs/{run}` | `{run, branch}` |
+| `GET /v1/runs/{run}` | `{run, branch, writable, read_only_reason}` |
 | `GET /v1/runs/{run}/tree?path=<dossier>&ignored=<bool>` | `{path, ignored, entries: [{name, path, kind: "dir"\|"file", ignored}]}`, dossiers d'abord |
 | `GET /v1/runs/{run}/file?path=<fichier>` | `{path, size, fingerprint: "sha256:<hex>", binary, too_large, ignored, content}` ; `content` est `null` pour un binaire ou plus de 1 Mo |
+| `PUT /v1/runs/{run}/file` `{path, content, fingerprint, force}` | le fichier tel qu'écrit ; 409 `conflict` avec `fingerprint` (celle du disque, `null` si le fichier a disparu) si l'Empreinte est périmée, sauf `force` |
+| `POST /v1/runs/{run}/entries` `{path, kind: "file"\|"dir"}` | 201, l'entrée créée (dossiers intermédiaires compris) ; 409 `exists` |
+| `POST /v1/runs/{run}/entries/rename` `{from, to}` | l'entrée renommée ; 409 `exists` |
+| `DELETE /v1/runs/{run}/entries?path=<chemin>` | 204 ; un dossier est supprimé avec son contenu, un lien symbolique est supprimé lui-même |
 
 - **Droits** : chaque route demande au Host `run` × `read` **et** `ide/worktree` × `read`, visant le
   Run et placées dans son Projet, avant de regarder le disque. Un refus est celui du core (403
   `operation_refused`), identique quel que soit le chemin demandé : rien ne fuit de l'existence des
   fichiers. Un Run inconnu (lecture permise) répond 404.
+- **Écriture** : chaque route d'écriture demande en plus `ide/worktree` × `write` sur le Run, par
+  un point de décision unique (`access::decide_write`), avant de toucher au disque ; le même point
+  donne `writable` et `read_only_reason` à la page. Sans extension de droits (sans iam), le core
+  l'accorde : qui lit écrit. Le refus selon le Rôle (Reader en lecture seule) viendra d'iam (IIP-8).
+  Un fichier binaire, de plus de 1 Mo ou ignoré répond 422 `not_editable`, y compris pour créer ou
+  renommer vers un chemin ignoré.
 - **Run archivé** : l'`authorize` de l'extension refuse toute opération `ide/worktree` sur un Run
   dont le worktree n'est plus sur disque (`Host::run_worktree`, `present: false`), avec la phrase
   « Run archivé : worktree supprimé à l'archivage ».
 - **Garde des chemins** : un chemin absolu, un `..` ou un composant `.git` est refusé (403
   `path_refused`) sans toucher au disque ; puis le chemin est canonicalisé et refusé s'il sort du
-  worktree (lien symbolique). Un lien qui sort du worktree n'est pas listé.
+  worktree (lien symbolique). Un lien qui sort du worktree n'est pas listé. Les écritures passent
+  par la même garde : un chemin à créer doit avoir son plus proche dossier existant dans le
+  worktree ; renommer ou supprimer vise l'entrée elle-même. Une sauvegarde écrit dans un fichier
+  voisin puis le renomme (permissions conservées) : un lecteur ne voit jamais un fichier à moitié
+  écrit.
 
-La Ressource déclarée au catalogue est `ide/worktree`, verbes `read` et `open_archived`.
+La Ressource déclarée au catalogue est `ide/worktree`, verbes `read`, `write` et `open_archived`.
 
 ### Pourquoi deux boutons pour le Run
 
@@ -94,8 +123,10 @@ Vitest, `ui/src/test/extensionUi.tsx` en est le double.
 
 - `make test` : `cargo test -p pdo-ext-ide` (les routes sur un vrai dépôt git temporaire, avec un
   Host de test qui joue une extension de droits : Reader, Developer, refus, lecture de l'extension
-  retenue, Run archivé, traversée, liens symboliques, `.git`, ignorés, binaire, plus de 1 Mo) et
-  `vitest` (arbre, onglets, page, modèle, commande).
+  retenue, Run archivé, traversée, liens symboliques, `.git`, ignorés, binaire, plus de 1 Mo ;
+  écriture accordée et refusée, Empreinte périmée, création, renommage, suppression, gardes de
+  chemin sur les écritures) et `vitest` (arbre, onglets, page, éditeur modifié et sauvegarde,
+  conflit, lecture seule, actions de l'arbre, modèle, commande).
 - `make lint` : `cargo fmt --check`, `clippy -D warnings`, `tsc`.
 - `make scoped` : les mêmes, limités aux parties changées depuis `BASE`.
 

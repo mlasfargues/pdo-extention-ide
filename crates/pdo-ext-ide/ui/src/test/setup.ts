@@ -12,3 +12,13 @@ afterEach(() => {
   toasts.length = 0;
   copied.length = 0;
 });
+
+// jsdom lays nothing out: CodeMirror measures text ranges (the selection, the
+// cursor), which jsdom's Range does not implement.
+if (typeof Range !== "undefined") {
+  const empty = () => ({ x: 0, y: 0, top: 0, left: 0, bottom: 0, right: 0, width: 0, height: 0, toJSON: () => ({}) }) as DOMRect;
+  Range.prototype.getClientRects ??= function getClientRects() {
+    return Object.assign([], { item: () => null }) as unknown as DOMRectList;
+  };
+  Range.prototype.getBoundingClientRect ??= empty;
+}

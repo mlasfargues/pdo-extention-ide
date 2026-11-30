@@ -40,6 +40,16 @@ describe("the editor's tabs", () => {
     expect(onClose).toHaveBeenLastCalledWith("node_modules/x/index.js");
   });
 
+  it("shows a dot in place of the ✕ of a tab modified and not saved", () => {
+    render(<EditorTabs tabs={[{ path: "src/lib.rs", dirty: true }, { path: "src/main.rs" }]} active="src/main.rs" onSelect={vi.fn()} onClose={vi.fn()} />);
+    const [dirty, clean] = screen.getAllByRole("tab");
+    expect(dirty).toHaveAttribute("data-dirty", "true");
+    expect(dirty).toHaveClass("ide-tab--dirty");
+    expect(screen.getByLabelText("Non enregistré")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Fermer lib.rs" })).toHaveAttribute("title", "lib.rs : non enregistré. Fermer (Ctrl+W)");
+    expect(clean).not.toHaveAttribute("data-dirty");
+  });
+
   it("renders nothing without a tab", () => {
     const { container } = render(<EditorTabs tabs={[]} active={null} onSelect={vi.fn()} onClose={vi.fn()} />);
     expect(container).toBeEmptyDOMElement();

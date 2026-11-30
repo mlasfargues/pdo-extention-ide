@@ -3,7 +3,15 @@
 // uses of it, drawn with plain elements that keep the roles and names of the
 // real primitives. A test reads what was copied in `copied` and the toasts
 // shown in `toasts`.
-import { forwardRef, type ButtonHTMLAttributes, type ComponentType, type ReactElement, type ReactNode } from "react";
+import {
+  forwardRef,
+  useState,
+  type ButtonHTMLAttributes,
+  type ComponentType,
+  type InputHTMLAttributes,
+  type ReactElement,
+  type ReactNode,
+} from "react";
 
 export const version = "0.38.0";
 export const major = 0;
@@ -109,6 +117,185 @@ export function Banner({ title, text, actions, tone }: { tone: string; title: st
       <strong>{title}</strong>
       {text && <span>{text}</span>}
       {actions}
+    </div>
+  );
+}
+
+interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
+  icon?: Icon;
+  tone?: string;
+  size?: string;
+  disabledReason?: string;
+  pending?: boolean | string;
+}
+
+export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button(
+  { icon: _icon, tone, size: _size, disabledReason, pending, onClick, children, ...rest },
+  ref,
+) {
+  const inert = Boolean(disabledReason) || Boolean(pending);
+  return (
+    <button
+      ref={ref}
+      type="button"
+      data-tone={tone}
+      aria-disabled={inert ? true : undefined}
+      title={disabledReason}
+      onClick={inert ? undefined : onClick}
+      {...rest}
+    >
+      {typeof pending === "string" ? pending : children}
+    </button>
+  );
+});
+
+interface TextInputProps extends InputHTMLAttributes<HTMLInputElement> {
+  mono?: boolean;
+  invalid?: boolean;
+  small?: boolean;
+}
+
+export const TextInput = forwardRef<HTMLInputElement, TextInputProps>(function TextInput(
+  { mono: _mono, invalid, small: _small, ...rest },
+  ref,
+) {
+  return <input ref={ref} aria-invalid={invalid ? true : undefined} {...rest} />;
+});
+
+interface MenuItem {
+  kind?: "item";
+  label: string;
+  kbd?: string;
+  danger?: boolean;
+  disabled?: boolean;
+  disabledReason?: string;
+  onSelect?: () => void;
+}
+type MenuEntry = MenuItem | { kind: "separator" } | { kind: "label"; label: string };
+
+/** The menu: its entries as `menuitem`s once the trigger toggled it; a refused
+ *  one `aria-disabled`, its reason at the foot, as the real one does. */
+export function Menu({
+  trigger,
+  entries,
+  label,
+}: {
+  trigger: (p: { open: boolean; toggle: () => void }) => ReactNode;
+  entries: MenuEntry[];
+  label: string;
+  align?: "start" | "end";
+}) {
+  const [open, setOpen] = useState(false);
+  const items = entries.filter((entry): entry is MenuItem => entry.kind === undefined || entry.kind === "item");
+  const reasons = [...new Set(items.map((item) => item.disabledReason).filter(Boolean))];
+  return (
+    <>
+      {trigger({ open, toggle: () => setOpen((shown) => !shown) })}
+      {open && (
+        <div role="menu" aria-label={label}>
+          {items.map((item) => {
+            const inert = item.disabled || Boolean(item.disabledReason);
+            return (
+              <button
+                key={item.label}
+                type="button"
+                role="menuitem"
+                data-danger={item.danger ? "true" : undefined}
+                aria-disabled={inert ? true : undefined}
+                onClick={() => {
+                  if (inert) return;
+                  setOpen(false);
+                  item.onSelect?.();
+                }}
+              >
+                {item.label}
+              </button>
+            );
+          })}
+          {reasons.map((reason) => (
+            <p key={reason} data-testid="menu-reason">
+              {reason}
+            </p>
+          ))}
+        </div>
+      )}
+    </>
+  );
+}
+
+export function Modal({
+  title,
+  children,
+  footerNote,
+  actions,
+  onClose,
+  "data-testid": testId,
+}: {
+  title: ReactNode;
+  children?: ReactNode;
+  footerNote?: ReactNode;
+  actions?: ReactNode;
+  onClose: () => void;
+  icon?: ReactNode;
+  size?: string;
+  "data-testid"?: string;
+}) {
+  return (
+    <div role="dialog" aria-label={typeof title === "string" ? title : undefined} data-testid={testId}>
+      <h2>{title}</h2>
+      <button type="button" aria-label="Fermer" onClick={onClose} />
+      {children}
+      <footer>
+        {footerNote}
+        {actions}
+      </footer>
+    </div>
+  );
+}
+
+/** The confirmation: a promise handed back is waited for; a failure stays on screen. */
+export function ConfirmDialog({
+  title,
+  consequence,
+  target,
+  actionLabel,
+  cancelLabel = "Annuler",
+  onConfirm,
+  onClose,
+  children,
+}: {
+  title: string;
+  consequence?: string;
+  target?: string;
+  actionLabel: string;
+  cancelLabel?: string;
+  danger?: boolean;
+  pendingLabel?: string;
+  failedTitle?: string;
+  onConfirm: () => void | Promise<unknown>;
+  onClose: () => void;
+  children?: ReactNode;
+}) {
+  const [failure, setFailure] = useState<string | null>(null);
+  const confirm = () => {
+    const work = onConfirm();
+    if (work instanceof Promise) {
+      work.then(onClose, (error: unknown) => setFailure(error instanceof Error ? error.message : String(error)));
+    }
+  };
+  return (
+    <div role="alertdialog" aria-label={title}>
+      <h2>{title}</h2>
+      {consequence && <p>{consequence}</p>}
+      {target && <code>{target}</code>}
+      {children}
+      {failure && <div role="alert">{failure}</div>}
+      <button type="button" onClick={onClose}>
+        {cancelLabel}
+      </button>
+      <button type="button" onClick={confirm}>
+        {actionLabel}
+      </button>
     </div>
   );
 }

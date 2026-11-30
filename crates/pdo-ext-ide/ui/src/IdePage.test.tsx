@@ -1,8 +1,9 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { EditorView } from "@codemirror/view";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import IdePage from "./IdePage";
-import { FakeApi } from "./test/fakeApi";
+import { FakeApi, fakeFingerprint } from "./test/fakeApi";
 import { copied, toasts } from "./test/extensionUi";
 import { fakeShell } from "./test/shell";
 
@@ -74,7 +75,7 @@ describe("the IDE lite of a Run", () => {
     expect(status).toHaveTextContent("Ln 1, Col 1");
     expect(status).toHaveTextContent("Rust");
     expect(status).toHaveTextContent("UTF-8");
-    expect(status).toHaveTextContent("Lecture seule");
+    expect(status).toHaveTextContent("Enregistré");
     // Coloured: the Rust support loads, then tokens carry classes.
     await waitFor(() => expect(document.querySelector(".cm-content span[class]")).not.toBeNull());
 
@@ -128,5 +129,197 @@ describe("the IDE lite of a Run", () => {
     expect(banner).toHaveTextContent("IDE lite indisponible");
     expect(banner).toHaveTextContent("worktree supprimé à l'archivage");
     expect(screen.queryByRole("tree")).toBeNull();
+  });
+});
+
+/** Type at the end of the editor on screen, as a keystroke would. */
+function typeInEditor(text: string) {
+  const element = document.querySelector<HTMLElement>(".cm-editor");
+  if (!element) throw new Error("no editor on screen");
+  const view = EditorView.findFromDOM(element);
+  if (!view) throw new Error("no CodeMirror view");
+  act(() => {
+    view.dispatch({ changes: { from: view.state.doc.length, insert: text } });
+  });
+}
+
+const tab = (name: RegExp) => within(screen.getByRole("tablist", { name: "Fichiers ouverts" })).getByRole("tab", { name });
+
+describe("editing in the IDE lite", () => {
+  it("marks a modified file and saves it with Ctrl+S and its Empreinte", async () => {
+    const api = new FakeApi(structuredClone(WORKTREE), ["node_modules"]);
+    page(api);
+    await openFile("src", /lib\.rs/);
+    await waitFor(() => expect(editorLines()[1]).toBe("pub struct Ide;"));
+    expect(screen.getByRole("button", { name: "Enregistrer" })).toHaveAttribute("aria-disabled", "true");
+
+    typeInEditor("// ma correction locale\n");
+    expect(tab(/lib\.rs/)).toHaveAttribute("data-dirty", "true");
+    expect(screen.getByRole("treeitem", { name: "lib.rs" })).toHaveAttribute("data-dirty", "true");
+    expect(screen.getByLabelText("Barre d'état")).toHaveTextContent("Non enregistré · Ctrl+S");
+    expect(screen.getByRole("button", { name: "Enregistrer" })).not.toHaveAttribute("aria-disabled");
+
+    await userEvent.keyboard("{Control>}s{/Control}");
+    await waitFor(() => expect(screen.getByLabelText("Barre d'état")).toHaveTextContent("Enregistré"));
+    expect(api.calls).toContain("save src/lib.rs false");
+    expect(api.files["src/lib.rs"].content).toBe("//! L'extension IDE lite.\npub struct Ide;\n// ma correction locale\n");
+    expect(tab(/lib\.rs/)).not.toHaveAttribute("data-dirty");
+    expect(screen.getByRole("treeitem", { name: "lib.rs" })).not.toHaveAttribute("data-dirty");
+
+    // Saved again by the path bar's button, with the new Empreinte.
+    typeInEditor("// encore\n");
+    await userEvent.click(screen.getByRole("button", { name: "Enregistrer" }));
+    await waitFor(() => expect(api.files["src/lib.rs"].content).toContain("// encore"));
+    expect(api.calls.filter((call) => call.startsWith("save"))).toEqual(["save src/lib.rs false", "save src/lib.rs false"]);
+  });
+
+  it("offers to reload or overwrite when the file changed on disk", async () => {
+    const api = new FakeApi(structuredClone(WORKTREE), ["node_modules"]);
+    page(api);
+    await openFile("src", /lib\.rs/);
+    await waitFor(() => expect(editorLines()[1]).toBe("pub struct Ide;"));
+    const readWith = fakeFingerprint(WORKTREE["src/lib.rs"].content);
+    typeInEditor("// ma correction locale\n");
+    api.files["src/lib.rs"] = { content: "// écrit par l'agent\n" };
+
+    await userEvent.keyboard("{Control>}s{/Control}");
+    const modal = await screen.findByTestId("conflict-modal");
+    expect(modal).toHaveTextContent("Le fichier a changé sur le disque");
+    expect(modal).toHaveTextContent("src/lib.rs a été modifié depuis que vous l'avez ouvert");
+    expect(modal).toHaveTextContent(`Empreinte lue ${readWith.replace("sha256:", "").slice(0, 8)}`);
+    expect(within(modal).getByRole("button", { name: "Annuler" })).toBeInTheDocument();
+    expect(within(modal).getByRole("button", { name: "Écraser avec ma version" })).toHaveAttribute("data-tone", "danger");
+    expect(api.files["src/lib.rs"].content).toBe("// écrit par l'agent\n");
+
+    // « Recharger la version du disque »: the agent's text, nothing left to save.
+    await userEvent.click(within(modal).getByRole("button", { name: "Recharger la version du disque" }));
+    await waitFor(() => expect(screen.queryByTestId("conflict-modal")).toBeNull());
+    await waitFor(() => expect(editorLines()).toEqual(["// écrit par l'agent", ""]));
+    expect(tab(/lib\.rs/)).not.toHaveAttribute("data-dirty");
+
+    // Again, then « Écraser avec ma version »: mine on disk.
+    typeInEditor("// la mienne\n");
+    api.files["src/lib.rs"] = { content: "// l'agent encore\n" };
+    await userEvent.keyboard("{Control>}s{/Control}");
+    await userEvent.click(within(await screen.findByTestId("conflict-modal")).getByRole("button", { name: "Écraser avec ma version" }));
+    await waitFor(() => expect(screen.queryByTestId("conflict-modal")).toBeNull());
+    expect(api.files["src/lib.rs"].content).toBe("// écrit par l'agent\n// la mienne\n");
+    expect(api.calls).toContain("save src/lib.rs true");
+    await waitFor(() => expect(screen.getByLabelText("Barre d'état")).toHaveTextContent("Enregistré"));
+  });
+
+  it("is read-only when the server refuses the writes: banner, editor, greyed gestures", async () => {
+    const api = new FakeApi(structuredClone(WORKTREE), ["node_modules"]);
+    api.writeRefusal = "Lecture seule : votre rôle Reader permet de lire ce Run, pas de le modifier";
+    page(api);
+    await openFile("src", /lib\.rs/);
+    await waitFor(() => expect(editorLines()[1]).toBe("pub struct Ide;"));
+
+    const banner = screen.getAllByRole("status").find((element) => element.textContent?.includes("Lecture seule"));
+    expect(banner).toHaveAttribute("data-tone", "skipped");
+    expect(banner).toHaveTextContent("votre rôle Reader permet de lire ce Run");
+    expect(screen.getByTestId("code-view")).toHaveAttribute("data-readonly", "true");
+    expect(screen.getByLabelText("Barre d'état")).toHaveTextContent("Lecture seule");
+    expect(screen.getByRole("button", { name: "Enregistrer" })).toHaveAttribute("aria-disabled", "true");
+    expect(screen.getByRole("button", { name: "Nouveau fichier" })).toHaveAttribute("aria-disabled", "true");
+    expect(screen.getByRole("button", { name: "Nouveau dossier" })).toHaveAttribute("aria-disabled", "true");
+
+    await userEvent.click(screen.getByRole("button", { name: "Actions sur lib.rs" }));
+    const menu = screen.getByRole("menu", { name: "Actions sur lib.rs" });
+    expect(within(menu).getByRole("menuitem", { name: "Renommer" })).toHaveAttribute("aria-disabled", "true");
+    expect(within(menu).getByRole("menuitem", { name: "Supprimer" })).toHaveAttribute("aria-disabled", "true");
+    expect(within(menu).getByRole("menuitem", { name: "Copier le chemin" })).not.toHaveAttribute("aria-disabled");
+    expect(within(menu).getByTestId("menu-reason")).toHaveTextContent("votre rôle Reader");
+    await userEvent.click(within(menu).getByRole("menuitem", { name: "Supprimer" }));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+
+    await userEvent.keyboard("{Control>}s{/Control}");
+    expect(api.calls.some((call) => call.startsWith("save"))).toBe(false);
+  });
+
+  it("shows a Fichier ignoré read-only", async () => {
+    page();
+    await userEvent.click(screen.getByRole("button", { name: "Afficher les fichiers ignorés" }));
+    await openFile("node_modules", /left-pad/);
+    await userEvent.click(await screen.findByRole("treeitem", { name: "index.js" }));
+    await waitFor(() => expect(editorLines()[0]).toBe("module.exports = 1;"));
+    const banner = screen.getAllByRole("status").find((element) => element.textContent?.includes("Fichier ignoré"));
+    expect(banner).toHaveTextContent("Montré en lecture seule.");
+    expect(screen.getByTestId("code-view")).toHaveAttribute("data-readonly", "true");
+    expect(screen.getByRole("button", { name: "Enregistrer" })).toHaveAttribute("aria-disabled", "true");
+  });
+
+  it("creates a file from the tree, renames it, and deletes another", async () => {
+    const api = new FakeApi(structuredClone(WORKTREE), ["node_modules"]);
+    page(api);
+    const src = await screen.findByRole("treeitem", { name: "src" });
+
+    // « Nouveau fichier ici » on src: a field in place, Enter creates and opens.
+    await userEvent.click(within(src).getByRole("button", { name: "Actions sur src" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Nouveau fichier ici" }));
+    const field = await screen.findByRole("textbox", { name: "Nom du nouveau fichier dans src" });
+    await userEvent.type(field, "notes.md{Enter}");
+    await waitFor(() => expect(api.calls).toContain("create src/notes.md file"));
+    expect(await screen.findByRole("treeitem", { name: "notes.md" })).toBeInTheDocument();
+    await waitFor(() => expect(tab(/notes\.md/)).toHaveAttribute("aria-selected", "true"));
+
+    // Renamed by F2: the tab follows.
+    screen.getByRole("treeitem", { name: "notes.md" }).focus();
+    await userEvent.keyboard("{F2}");
+    const rename = await screen.findByRole("textbox", { name: "Nouveau nom de src/notes.md" });
+    await userEvent.clear(rename);
+    await userEvent.type(rename, "README.md{Enter}");
+    await waitFor(() => expect(api.calls).toContain("rename src/notes.md src/README.md"));
+    expect(await screen.findByRole("treeitem", { name: "README.md" })).toBeInTheDocument();
+    expect(screen.queryByRole("treeitem", { name: "notes.md" })).toBeNull();
+    expect(tab(/README\.md/)).toHaveAttribute("title", "src/README.md");
+
+    // Another deleted, once confirmed.
+    const main = screen.getByRole("treeitem", { name: "main.rs" });
+    await userEvent.click(within(main).getByRole("button", { name: "Actions sur main.rs" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Supprimer" }));
+    const confirm = screen.getByRole("alertdialog", { name: "Supprimer main.rs ?" });
+    expect(confirm).toHaveTextContent("src/main.rs");
+    await userEvent.click(within(confirm).getByRole("button", { name: "Supprimer" }));
+    await waitFor(() => expect(screen.queryByRole("treeitem", { name: "main.rs" })).toBeNull());
+    expect(api.calls).toContain("remove src/main.rs");
+    expect(api.files["src/main.rs"]).toBeUndefined();
+    expect(Object.keys(api.files)).toContain("src/README.md");
+  });
+
+  it("says why a creation is refused, and keeps the field", async () => {
+    const api = new FakeApi(structuredClone(WORKTREE), ["node_modules"]);
+    page(api);
+    await screen.findByRole("treeitem", { name: "src" });
+    await userEvent.click(screen.getByRole("button", { name: "Nouveau fichier" }));
+    const field = await screen.findByRole("textbox", { name: "Nom du nouveau fichier dans le worktree" });
+    await userEvent.type(field, "Cargo.toml{Enter}");
+    expect(await screen.findByRole("alert")).toHaveTextContent("something is already at this path");
+    expect(field).toHaveAttribute("aria-invalid", "true");
+    await userEvent.clear(field);
+    await userEvent.type(field, "../out{Enter}");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Nom invalide");
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("textbox")).toBeNull();
+  });
+
+  it("asks before closing a modified tab, and before leaving the page", async () => {
+    const api = new FakeApi(structuredClone(WORKTREE), ["node_modules"]);
+    const { shell } = page(api);
+    await openFile("src", /lib\.rs/);
+    await waitFor(() => expect(editorLines()[1]).toBe("pub struct Ide;"));
+    typeInEditor("// pas enregistré\n");
+
+    await userEvent.click(screen.getByRole("button", { name: "Fermer lib.rs" }));
+    const confirm = screen.getByRole("alertdialog", { name: "Fermer lib.rs sans enregistrer ?" });
+    await userEvent.click(within(confirm).getByRole("button", { name: "Annuler" }));
+    expect(tab(/lib\.rs/)).toBeInTheDocument();
+
+    // Escape: the page asks, with the files not saved.
+    await userEvent.keyboard("{Escape}");
+    const leave = screen.getByRole("alertdialog", { name: "Fermer l'IDE lite sans enregistrer ?" });
+    expect(within(leave).getByRole("list", { name: "Fichiers non enregistrés" })).toHaveTextContent("src/lib.rs");
+    await userEvent.click(within(leave).getByRole("button", { name: "Fermer sans enregistrer" }));
+    expect(shell.close).toHaveBeenCalled();
   });
 });

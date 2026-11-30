@@ -31,11 +31,18 @@ export interface FileContent {
   content: string | null;
 }
 
-/** The Run, as the extension names it. */
+/** The Run, as the extension names it, and whether the caller may write in
+ *  its worktree (the server's decision point, `ide/worktree` × `write`). */
 export interface RunInfo {
   run: string;
   branch: string;
+  writable: boolean;
+  /** Why not: the refusal's sentence, for the read-only banner. */
+  read_only_reason: string | null;
 }
+
+/** What `create` makes. */
+export type NewKind = "file" | "dir";
 
 /** What the header shows of the Run, from the core: its name, the Node at work. */
 export interface RunSummary {
@@ -49,11 +56,19 @@ export interface RunSummary {
 export class ApiError extends Error {
   readonly status: number;
   readonly slug: string;
-  constructor(status: number, slug: string, message: string) {
+  /** The body of the answer (a conflict's `fingerprint`). */
+  readonly body: Record<string, unknown> | null;
+  constructor(status: number, slug: string, message: string, body: Record<string, unknown> | null = null) {
     super(message);
     this.status = status;
     this.slug = slug;
+    this.body = body;
   }
+}
+
+/** A save refused because the file changed on disk since it was read. */
+export function isConflict(error: unknown): error is ApiError {
+  return error instanceof ApiError && error.slug === "conflict";
 }
 
 export interface IdeApi {
@@ -61,17 +76,28 @@ export interface IdeApi {
   tree(run: string, path: string, ignored: boolean): Promise<Listing>;
   file(run: string, path: string): Promise<FileContent>;
   summary(run: string): Promise<RunSummary>;
+  /** Save `content` at `path`, read with `fingerprint`; `force`: « écraser ». */
+  save(run: string, path: string, content: string, fingerprint: string, force: boolean): Promise<FileContent>;
+  create(run: string, path: string, kind: NewKind): Promise<Entry>;
+  rename(run: string, from: string, to: string): Promise<Entry>;
+  remove(run: string, path: string): Promise<void>;
 }
 
 const base = (run: string) => `/ext/ide/v1/runs/${encodeURIComponent(run)}`;
 
-async function json<T>(path: string): Promise<T> {
-  const response = await fetch(path, { headers: { accept: "application/json" } });
+async function json<T>(path: string, method = "GET", payload?: unknown): Promise<T> {
+  const headers: Record<string, string> = { accept: "application/json" };
+  if (payload !== undefined) headers["content-type"] = "application/json";
+  const response = await fetch(path, {
+    method,
+    headers,
+    body: payload === undefined ? undefined : JSON.stringify(payload),
+  });
   const body = (await response.json().catch(() => null)) as Record<string, unknown> | null;
   if (!response.ok) {
     const sentence = typeof body?.sentence === "string" ? body.sentence : null;
     const message = typeof body?.message === "string" ? body.message : `HTTP ${response.status}`;
-    throw new ApiError(response.status, String(body?.error ?? "error"), sentence ?? message);
+    throw new ApiError(response.status, String(body?.error ?? "error"), sentence ?? message, body);
   }
   return body as T;
 }
@@ -90,6 +116,13 @@ export const httpApi: IdeApi = {
   tree: (run, path, ignored) =>
     json<Listing>(`${base(run)}/tree?path=${encodeURIComponent(path)}${ignored ? "&ignored=true" : ""}`),
   file: (run, path) => json<FileContent>(`${base(run)}/file?path=${encodeURIComponent(path)}`),
+  save: (run, path, content, fingerprint, force) =>
+    json<FileContent>(`${base(run)}/file`, "PUT", { path, content, fingerprint, force }),
+  create: (run, path, kind) => json<Entry>(`${base(run)}/entries`, "POST", { path, kind }),
+  rename: (run, from, to) => json<Entry>(`${base(run)}/entries/rename`, "POST", { from, to }),
+  remove: async (run, path) => {
+    await json<unknown>(`${base(run)}/entries?path=${encodeURIComponent(path)}`, "DELETE");
+  },
   summary: async (run) => {
     const state = await json<CoreRun>(`/runs/${encodeURIComponent(run)}`);
     const running = Object.entries(state.nodes ?? {}).find(([, node]) => node.status === "running")?.[0] ?? null;
