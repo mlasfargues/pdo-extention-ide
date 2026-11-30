@@ -1,9 +1,10 @@
 // The editor's tabs (an extension component: the kit's `Tabs` cannot be
 // closed): icon, name, ✕ on hover and on the active tab, a `--primary` rule
 // on top of the active one; a middle click closes. A tab modified and not
-// saved shows a dot in place of its ✕, the ✕ back on hover.
+// saved shows a dot in place of its ✕, the ✕ back on hover. A file an agent
+// just wrote shows a pulsing robot (IIP-5); one it deleted, its name struck.
 import type { MouseEvent } from "react";
-import { FileCode, Lock, X } from "lucide-react";
+import { Bot, FileCode, Lock, X } from "lucide-react";
 import { baseName } from "./model";
 
 export interface EditorTab {
@@ -12,6 +13,10 @@ export interface EditorTab {
   ignored?: boolean;
   /** Modified, not saved. */
   dirty?: boolean;
+  /** An agent wrote it lately. */
+  live?: boolean;
+  /** An agent deleted it. */
+  gone?: boolean;
 }
 
 export default function EditorTabs({
@@ -44,7 +49,8 @@ export default function EditorTabs({
             title={tab.path}
             data-path={tab.path}
             data-dirty={tab.dirty ? "true" : undefined}
-            className={`ide-tab${selected ? " ide-tab--active" : ""}${tab.dirty ? " ide-tab--dirty" : ""}`}
+            data-gone={tab.gone ? "true" : undefined}
+            className={`ide-tab${selected ? " ide-tab--active" : ""}${tab.dirty ? " ide-tab--dirty" : ""}${tab.gone ? " ide-tab--gone" : ""}`}
             onClick={() => onSelect(tab.path)}
             onAuxClick={(event) => {
               if (event.button === 1) close(event, tab.path);
@@ -62,6 +68,7 @@ export default function EditorTabs({
           >
             <FileCode size={13} aria-hidden="true" className="ide-tab__icon" />
             <span className="ide-tab__name">{name}</span>
+            {tab.live && <Bot size={12} aria-label="Écrit par un agent" className="ide-live-bot" />}
             {tab.ignored && <Lock size={11} aria-label="Ignoré, lecture seule" className="ide-tab__lock" />}
             <button
               type="button"

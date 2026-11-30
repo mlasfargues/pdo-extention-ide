@@ -757,3 +757,70 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* The live view of the Écritures d'agent (IIP-5): a robot in the running
+   status colour that pulses, a flash of the row or of the text reloaded. */
+@keyframes ide-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+@keyframes ide-flash {
+  from {
+    background: color-mix(in srgb, var(--color-st-running) 22%, transparent);
+  }
+  to {
+    background: transparent;
+  }
+}
+.ide-live-bot {
+  flex: none;
+  color: var(--color-st-running);
+  animation: ide-pulse 1.2s ease-in-out infinite;
+}
+.ide-tree__row--live {
+  animation: ide-flash 1.6s ease-out;
+}
+.ide-live {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+  animation: ide-pulse 1.2s ease-in-out infinite;
+}
+.ide-tab--gone .ide-tab__name {
+  text-decoration: line-through;
+  color: var(--text-3);
+}
+.ide-pathbar__note {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  padding: 0 8px;
+  color: var(--color-st-running);
+  white-space: nowrap;
+}
+.ide-editor__flash {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  animation: ide-flash 1.6s ease-out forwards;
+}
+.ide-banner__actions {
+  display: inline-flex;
+  gap: 6px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ide-live-bot,
+  .ide-live,
+  .ide-tree__row--live,
+  .ide-editor__flash {
+    animation: none;
+  }
+}

@@ -19,9 +19,17 @@
 // Commit panel of the sidebar commits the checked files alone (ADR-0002). The
 // git state is read again after a save, a gesture of the tree, a commit, and
 // every few seconds while the page is visible (the Écritures d'agent).
+// Live view (IIP-5): while the page is open it holds the watcher of its
+// worktree, and the batches of changes come on `/ws`. The tree follows (a
+// robot pulses on the entries an agent wrote, about 8 s); an open file without
+// local change reloads itself (a flash, « Rechargé : écrit par … » in the path
+// bar); one with local changes shows a banner, « Recharger la sienne » or
+// « Garder la mienne » (only then does Ctrl+S overwrite the agent's version);
+// one deleted shows a red banner and its name struck in its tab.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Banner, Button, Chip, ConfirmDialog, copyToClipboard, EmptyState, IconButton, Kbd, Modal, Tabs, toast } from "@pdo/extension-ui";
+import { Avatar, Banner, Button, Chip, ConfirmDialog, copyToClipboard, EmptyState, IconButton, Kbd, Modal, Tabs, toast } from "@pdo/extension-ui";
 import {
+  Bot,
   Copy,
   Eye,
   EyeOff,
@@ -40,6 +48,7 @@ import {
   TriangleAlert,
 } from "lucide-react";
 import {
+  ApiError,
   httpApi,
   isConflict,
   type Committed,
@@ -47,6 +56,8 @@ import {
   type FileContent,
   type FileStatus,
   type IdeApi,
+  type LiveBatch,
+  type LiveFeed,
   type NewKind,
   type RunInfo,
   type RunSummary,
@@ -67,6 +78,7 @@ import {
   movedPath,
   NO_TABS,
   openTab,
+  plural,
   renameTabs,
   runOfPath,
   touch,
@@ -90,6 +102,35 @@ const message = (error: unknown) => (error instanceof Error ? error.message : St
 
 /** The sentence of a write refused without one of its own. */
 export const READ_ONLY_FALLBACK = "Vous pouvez lire ce Run, pas le modifier.";
+
+/** How long an agent's write shows in the tree, the tabs and the header. */
+export const LIVE_MS = 8000;
+
+/** How long a change the page made itself is not taken for an agent's. */
+const OWN_MS = 3000;
+
+/** Who wrote, as far as the page knows (the Node at work), and when. */
+interface Who {
+  node: string | null;
+  at: number;
+}
+
+/** An agent's version of a file modified here and not saved. */
+interface AgentWrite extends Who {
+  value: FileContent;
+  /** « Garder la mienne »: the next save overwrites it. */
+  kept: boolean;
+}
+
+/** `at` as the page shows it: `12:47`. */
+export function clockOf(at: number): string {
+  return new Date(at).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
+}
+
+/** « Node implement, 12:47 », « Un agent, 12:47 ». */
+function whoText(who: Who): string {
+  return `${who.node ? `Node ${who.node}` : "Un agent"}, ${clockOf(who.at)}`;
+}
 
 /** A save refused because the file changed on disk: its Empreinte now (`null`: gone). */
 interface Conflict {
@@ -156,6 +197,18 @@ export default function IdePage({ context, shell, api = httpApi }: IdePageProps)
   const [target, setTarget] = useState<FileTarget | null>(null);
   const searchPanel = useRef<SearchPanelHandle>(null);
   const [focusSearch, setFocusSearch] = useState(0);
+  // The live view: the entries an agent wrote lately (when), the open files
+  // an agent changed under local changes, those it deleted, those reloaded.
+  const [liveMarks, setLiveMarks] = useState<ReadonlyMap<string, number>>(() => new Map());
+  const [agentWrites, setAgentWrites] = useState<ReadonlyMap<string, AgentWrite>>(() => new Map());
+  const [gone, setGone] = useState<ReadonlyMap<string, Who>>(() => new Map());
+  const [reloaded, setReloaded] = useState<ReadonlyMap<string, Who & { flash: number }>>(() => new Map());
+  // The paths the page itself wrote lately: not an agent's write.
+  const own = useRef(new Map<string, number>());
+  const markOwn = useCallback((...paths: string[]) => {
+    const until = Date.now() + OWN_MS;
+    for (const path of paths) own.current.set(path, until);
+  }, []);
   // The Recherche panel mounts the first time it is shown, then keeps its query.
   const [searchShown, setSearchShown] = useState(false);
   // So does the Commit panel, which keeps its checked files and its message.
@@ -176,6 +229,10 @@ export default function IdePage({ context, shell, api = httpApi }: IdePageProps)
     setRecents([]);
     setTarget(null);
     setChanges([]);
+    setLiveMarks(new Map());
+    setAgentWrites(new Map());
+    setGone(new Map());
+    setReloaded(new Map());
     if (!run) {
       setInfo({ state: "error", message: "Aucun Run dans le lien de la page." });
       return;
@@ -194,6 +251,9 @@ export default function IdePage({ context, shell, api = httpApi }: IdePageProps)
       alive = false;
     };
   }, [api, run]);
+
+  const liveCount = liveMarks.size;
+  const live = useMemo(() => new Set(liveMarks.keys()), [liveMarks]);
 
   // The shell's header: « IDE lite › <Run> », the branch, the Node at work,
   // and the palette's button.
@@ -215,10 +275,16 @@ export default function IdePage({ context, shell, api = httpApi }: IdePageProps)
             {`Node ${summary.runningNode} en cours`}
           </Chip>
         )}
+        {liveCount > 0 && (
+          <span className="ide-live" data-testid="live-signal" title="Écritures d'agent, en direct">
+            <Avatar name={summary?.runningNode ?? "Agent"} kind="agent" size={16} />
+            <span className="ide-live__text">{`écrit ${plural(liveCount, "fichier", "fichiers")}`}</span>
+          </span>
+        )}
         <IconButton icon={Search} size="sm" label="Ouvrir un fichier" kbd="Ctrl+P" onClick={() => setPalette(true)} />
       </span>,
     );
-  }, [shell, run, summary, info]);
+  }, [shell, run, summary, info, liveCount]);
 
   useEffect(() => () => shell.setActions(null), [shell]);
 
@@ -276,11 +342,21 @@ export default function IdePage({ context, shell, api = httpApi }: IdePageProps)
 
   const dirty = useMemo(() => new Set(tabs.open.filter(isDirty)), [tabs.open, isDirty]);
 
-  const discard = useCallback((path: string) => {
-    setTabs((before) => closeTab(before, path));
-    setFiles((before) => withEntry(before, path, undefined));
-    setDrafts((before) => withEntry(before, path, undefined));
+  const forgetLive = useCallback((path: string) => {
+    setAgentWrites((before) => withEntry(before, path, undefined));
+    setGone((before) => withEntry(before, path, undefined));
+    setReloaded((before) => withEntry(before, path, undefined));
   }, []);
+
+  const discard = useCallback(
+    (path: string) => {
+      setTabs((before) => closeTab(before, path));
+      setFiles((before) => withEntry(before, path, undefined));
+      setDrafts((before) => withEntry(before, path, undefined));
+      forgetLive(path);
+    },
+    [forgetLive],
+  );
 
   // A tab with changes not saved closes once confirmed.
   const close = useCallback(
@@ -298,8 +374,9 @@ export default function IdePage({ context, shell, api = httpApi }: IdePageProps)
       setFiles((before) => withEntry(before, path, { state: "ok", value }));
       setDrafts((before) => withEntry(before, path, undefined));
       setDocKeys((before) => withEntry(before, path, (before.get(path) ?? 0) + 1));
+      forgetLive(path);
     },
-    [api, run],
+    [api, run, forgetLive],
   );
 
   const save = useCallback(
@@ -309,9 +386,13 @@ export default function IdePage({ context, shell, api = httpApi }: IdePageProps)
       if (!run || saving.has(path) || notEditable(file, writeRefusal) || file?.state !== "ok") return;
       if (draft === undefined || (!force && draft === file.value.content)) return;
       setSaving((before) => new Set(before).add(path));
+      markOwn(path);
       try {
         const value = await api.save(run, path, draft, file.value.fingerprint, force);
+        markOwn(path);
         setFiles((before) => withEntry(before, path, { state: "ok", value }));
+        setAgentWrites((before) => withEntry(before, path, undefined));
+        setGone((before) => withEntry(before, path, undefined));
         // What was typed during the save stays a draft.
         setDrafts((before) => (before.get(path) === draft ? withEntry(before, path, undefined) : before));
         setConflict(null);
@@ -331,8 +412,154 @@ export default function IdePage({ context, shell, api = httpApi }: IdePageProps)
         });
       }
     },
-    [api, run, files, drafts, saving, writeRefusal, refreshStatus],
+    [api, run, files, drafts, saving, writeRefusal, refreshStatus, markOwn],
   );
+
+  // What the live view reads of the page, always the latest.
+  const latest = useRef({ files, drafts, tabs, summary, showIgnored, agentWrites });
+  latest.current = { files, drafts, tabs, summary, showIgnored, agentWrites };
+
+  const isOwn = useCallback((path: string, now: number) => {
+    for (const [root, until] of own.current) {
+      if (until < now) own.current.delete(root);
+      else if (isUnder(path, root)) return true;
+    }
+    return false;
+  }, []);
+
+  // An open file an agent wrote (or deleted): reloaded when it has no local
+  // change, else a banner; its own save's echo changes nothing.
+  const follow = useCallback(
+    async (path: string, removed: boolean, who: Who) => {
+      if (!run) return;
+      const known = latest.current.files.get(path);
+      if (known?.state !== "ok") return;
+      if (removed) {
+        setGone((before) => withEntry(before, path, who));
+        return;
+      }
+      let value: FileContent;
+      try {
+        value = await api.file(run, path);
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 404) setGone((before) => withEntry(before, path, who));
+        return;
+      }
+      const now = latest.current;
+      const current = now.files.get(path);
+      if (!now.tabs.open.includes(path) || current?.state !== "ok") return;
+      setGone((before) => withEntry(before, path, undefined));
+      if (current.value.fingerprint === value.fingerprint) return;
+      if (now.agentWrites.get(path)?.value.fingerprint === value.fingerprint) return;
+      const draft = now.drafts.get(path);
+      const dirty = draft !== undefined && draft !== current.value.content;
+      if (dirty) {
+        setAgentWrites((before) => withEntry(before, path, { ...who, value, kept: false }));
+        return;
+      }
+      setFiles((before) => withEntry(before, path, { state: "ok", value }));
+      setDrafts((before) => withEntry(before, path, undefined));
+      setDocKeys((before) => withEntry(before, path, (before.get(path) ?? 0) + 1));
+      setAgentWrites((before) => withEntry(before, path, undefined));
+      setReloaded((before) => withEntry(before, path, { ...who, flash: (before.get(path)?.flash ?? 0) + 1 }));
+    },
+    [api, run],
+  );
+
+  /** The Node at work now (read again: the one that wrote), else the last known. */
+  const writer = useCallback(async () => {
+    const before = latest.current.summary?.runningNode ?? null;
+    if (!run) return before;
+    try {
+      const now = await api.summary(run);
+      setSummary(now);
+      return now.runningNode ?? before;
+    } catch {
+      return before;
+    }
+  }, [api, run]);
+
+  const onBatch = useCallback(
+    async (batch: LiveBatch) => {
+      const now = Date.now();
+      const changes = batch.changes.filter((change) => latest.current.showIgnored || !change.ignored);
+      if (batch.truncated || changes.some((change) => change.change !== "modified")) setTreeVersion((version) => version + 1);
+      const agent = changes.filter((change) => !isOwn(change.path, now));
+      if (agent.length === 0 && !batch.truncated) return;
+      setLiveMarks((before) => {
+        const next = new Map(before);
+        for (const change of agent) next.set(change.path, now);
+        return next;
+      });
+      const who = { node: await writer(), at: batch.at };
+      for (const path of latest.current.tabs.open) {
+        const change = agent.find((c) => c.path === path || (c.change === "removed" && isUnder(path, c.path)));
+        if (change) void follow(path, change.change === "removed", who);
+        else if (batch.truncated && !isOwn(path, now)) void follow(path, false, who);
+      }
+    },
+    [isOwn, writer, follow],
+  );
+
+  const onLost = useCallback(async () => {
+    setTreeVersion((version) => version + 1);
+    const who = { node: await writer(), at: Date.now() };
+    for (const path of latest.current.tabs.open) void follow(path, false, who);
+  }, [writer, follow]);
+
+  const handlers = useRef({ onBatch, onLost });
+  handlers.current = { onBatch, onLost };
+  const feed = useRef<LiveFeed | null>(null);
+  const readable = info.state === "ok";
+  useEffect(() => {
+    if (!run || !readable) return;
+    const opened = api.live(run, latest.current.showIgnored, {
+      batch: (batch) => void handlers.current.onBatch(batch),
+      lost: () => void handlers.current.onLost(),
+    });
+    feed.current = opened;
+    return () => {
+      opened.close();
+      feed.current = null;
+    };
+  }, [api, run, readable]);
+  useEffect(() => {
+    feed.current?.showIgnored(showIgnored);
+  }, [showIgnored]);
+
+  // An agent's write shows about 8 s.
+  const marking = liveMarks.size > 0;
+  useEffect(() => {
+    if (!marking) return;
+    const timer = setInterval(() => {
+      const now = Date.now();
+      setLiveMarks((before) => {
+        const next = new Map([...before].filter(([, at]) => now - at < LIVE_MS));
+        return next.size === before.size ? before : next;
+      });
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [marking]);
+
+  const reloadTheirs = useCallback(
+    async (path: string) => {
+      try {
+        await reload(path);
+      } catch (error) {
+        toast(message(error), "error", { title: "Rechargement impossible" });
+      }
+    },
+    [reload],
+  );
+
+  // « Garder la mienne »: the agent's version becomes the one read, so that
+  // Ctrl+S overwrites it (and only it: a newer write is a conflict again).
+  const keepMine = useCallback((path: string) => {
+    const write = latest.current.agentWrites.get(path);
+    if (!write) return;
+    setFiles((before) => withEntry(before, path, { state: "ok", value: write.value }));
+    setAgentWrites((before) => withEntry(before, path, { ...write, kept: true }));
+  }, []);
 
   // Ctrl+S saves the tab on screen; Ctrl+W closes it; Escape with files not
   // saved asks before the shell closes the page (it listens on `window`, after
@@ -396,9 +623,9 @@ export default function IdePage({ context, shell, api = httpApi }: IdePageProps)
     () =>
       tabs.open.map((path) => {
         const file = files.get(path);
-        return { path, ignored: file?.state === "ok" && file.value.ignored, dirty: dirty.has(path) };
+        return { path, ignored: file?.state === "ok" && file.value.ignored, dirty: dirty.has(path), live: live.has(path), gone: gone.has(path) };
       }),
-    [tabs.open, files, dirty],
+    [tabs.open, files, dirty, live, gone],
   );
 
   const openRef = useRef(open);
@@ -407,14 +634,19 @@ export default function IdePage({ context, shell, api = httpApi }: IdePageProps)
     () => ({
       readOnlyReason: writeRefusal,
       create: async (parent: string, name: string, kind: NewKind) => {
+        markOwn(joinPath(parent, name));
         const entry = await api.create(run ?? "", joinPath(parent, name), kind);
         setTreeVersion((version) => version + 1);
         refreshStatus();
         if (entry.kind === "file") openRef.current(entry.path);
       },
       rename: async (entry: Entry, to: string) => {
+        markOwn(entry.path, to);
         const renamed = await api.rename(run ?? "", entry.path, to);
         const from = entry.path;
+        setAgentWrites((before) => moveKeys(before, from, renamed.path));
+        setGone((before) => moveKeys(before, from, renamed.path));
+        setReloaded((before) => moveKeys(before, from, renamed.path));
         setTabs((before) => renameTabs(before, from, renamed.path));
         setFiles((before) =>
           new Map(
@@ -436,7 +668,7 @@ export default function IdePage({ context, shell, api = httpApi }: IdePageProps)
         void copyToClipboard(entry.path).then((copied) => toast(copied ? "Chemin copié" : "Copie impossible", copied ? "success" : "error"));
       },
     }),
-    [api, run, writeRefusal, refreshStatus],
+    [api, run, writeRefusal, refreshStatus, markOwn],
   );
 
   const commit = useCallback((paths: string[], text: string) => api.commit(run ?? "", paths, text), [api, run]);
@@ -449,7 +681,11 @@ export default function IdePage({ context, shell, api = httpApi }: IdePageProps)
   const onCommitted = useCallback((_committed: Committed) => refreshStatus(), [refreshStatus]);
 
   const confirmDelete = async (entry: Entry) => {
+    markOwn(entry.path);
     await api.remove(run ?? "", entry.path);
+    setAgentWrites((before) => dropKeys(before, entry.path));
+    setGone((before) => dropKeys(before, entry.path));
+    setReloaded((before) => dropKeys(before, entry.path));
     setTabs((before) => closeTabsUnder(before, entry.path));
     setFiles((before) => dropKeys(before, entry.path));
     setDrafts((before) => dropKeys(before, entry.path));
@@ -470,6 +706,9 @@ export default function IdePage({ context, shell, api = httpApi }: IdePageProps)
   const active = tabs.active;
   const file = active ? files.get(active) : undefined;
   const conflictFile = conflict ? files.get(conflict.path) : undefined;
+  const agentWrite = active ? agentWrites.get(active) : undefined;
+  const goneWho = active ? gone.get(active) : undefined;
+  const reloadNote = active ? reloaded.get(active) : undefined;
 
   return (
     <div className="ide-page">
@@ -547,6 +786,7 @@ export default function IdePage({ context, shell, api = httpApi }: IdePageProps)
               version={treeVersion}
               dirty={dirty}
               statuses={statuses}
+              live={live}
               actions={treeActions}
               createRequest={createRequest}
             />
@@ -564,7 +804,63 @@ export default function IdePage({ context, shell, api = httpApi }: IdePageProps)
               saveRefusal={notEditable(file, writeRefusal) ?? (dirty.has(active) ? null : "Aucune modification à enregistrer")}
               saving={saving.has(active)}
               onSave={() => void save(active)}
+              note={reloadNote ? `Rechargé : écrit par ${reloadNote.node ?? "un agent"} à ${clockOf(reloadNote.at)}` : null}
             />
+            {goneWho ? (
+              <div className="ide-banner">
+                <Banner
+                  tone="failed"
+                  title="Supprimé par un agent"
+                  text={`${whoText(goneWho)}.${dirty.has(active) ? " Votre version n'est pas enregistrée." : ""}`}
+                  actions={
+                    <span className="ide-banner__actions">
+                      {dirty.has(active) && (
+                        <Button size="sm" onClick={() => void save(active, true)}>
+                          Recréer avec ma version
+                        </Button>
+                      )}
+                      <Button size="sm" onClick={() => close(active)}>
+                        Fermer l'onglet
+                      </Button>
+                    </span>
+                  }
+                />
+              </div>
+            ) : (
+              agentWrite &&
+              (dirty.has(active) || !agentWrite.kept) && (
+                <div className="ide-banner">
+                  {agentWrite.kept ? (
+                    <Banner
+                      tone="awaiting"
+                      title="Votre version remplacera celle de l'agent à l'enregistrement (Ctrl+S)"
+                      text={`${whoText(agentWrite)}.`}
+                      actions={
+                        <Button size="sm" onClick={() => void reloadTheirs(active)}>
+                          Recharger la sienne
+                        </Button>
+                      }
+                    />
+                  ) : (
+                    <Banner
+                      tone="awaiting"
+                      title="Modifié par un agent pendant votre édition"
+                      text={`${whoText(agentWrite)}. Votre version n'est pas enregistrée.`}
+                      actions={
+                        <span className="ide-banner__actions">
+                          <Button size="sm" onClick={() => void reloadTheirs(active)}>
+                            Recharger la sienne
+                          </Button>
+                          <Button size="sm" onClick={() => keepMine(active)}>
+                            Garder la mienne
+                          </Button>
+                        </span>
+                      }
+                    />
+                  )}
+                </div>
+              )
+            )}
             {writeRefusal ? (
               <div className="ide-banner">
                 <Banner tone="skipped" icon={Lock} title="Lecture seule" text={writeRefusal} />
@@ -578,6 +874,7 @@ export default function IdePage({ context, shell, api = httpApi }: IdePageProps)
               )
             )}
             <div className="ide-editor">
+              {reloadNote && <div key={`${active}:${reloadNote.flash}`} className="ide-editor__flash" data-testid="reload-flash" aria-hidden="true" />}
               <Editor
                 path={active}
                 file={file}
@@ -725,8 +1022,11 @@ function PathBar({
   saveRefusal,
   saving,
   onSave,
+  note,
 }: {
   path: string;
+  /** « Rechargé : écrit par … à hh:mm », after an agent's write reloaded the file. */
+  note?: string | null;
   /** Why the save is greyed, or null. */
   saveRefusal: string | null;
   saving: boolean;
@@ -746,6 +1046,12 @@ function PathBar({
           </span>
         ))}
       </nav>
+      {note && (
+        <span className="ide-pathbar__note d-meta" role="status">
+          <Bot size={12} aria-hidden="true" />
+          {note}
+        </span>
+      )}
       <span className="ide-pathbar__actions">
         <IconButton icon={Copy} size="sm" label="Copier le chemin" onClick={copy} />
         <IconButton

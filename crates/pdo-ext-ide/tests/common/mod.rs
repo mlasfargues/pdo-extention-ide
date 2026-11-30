@@ -46,6 +46,8 @@ pub struct FakeHost {
     /// The names an identity extension gives, by Actor.
     names: Mutex<HashMap<String, String>>,
     asked: Mutex<Vec<(Actor, Operation)>>,
+    /// What the extension published, in order.
+    published: Mutex<Vec<ExtensionEvent>>,
     /// The extension, asked as the core asks every extension.
     extension: OnceLock<Arc<Ide>>,
 }
@@ -94,6 +96,11 @@ impl FakeHost {
             .insert(key(actor), name.to_string());
     }
 
+    /// The events published so far.
+    pub fn published(&self) -> Vec<ExtensionEvent> {
+        self.published.lock().unwrap().clone()
+    }
+
     pub fn asked(&self) -> Vec<(Actor, Operation)> {
         self.asked.lock().unwrap().clone()
     }
@@ -139,7 +146,9 @@ impl Host for FakeHost {
         }
     }
 
-    fn publish(&self, _event: ExtensionEvent) {}
+    fn publish(&self, event: ExtensionEvent) {
+        self.published.lock().unwrap().push(event);
+    }
 
     fn applied(&self, _applied: OperationApplied) {}
 

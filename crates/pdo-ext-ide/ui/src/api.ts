@@ -1,5 +1,9 @@
 // The routes of the extension (`/ext/ide/v1/…`, crates/pdo-ext-ide/src/http.rs)
-// and the core's detail of a Run (`GET /runs/{id}`), for the page's header.
+// and the core's detail of a Run (`GET /runs/{id}`), for the page's header;
+// the live view of the Écritures d'agent (IIP-5): the page's presence socket
+// (`/v1/runs/{run}/live`, which keeps the worktree watched) and the batches
+// the extension publishes on the core's `/ws`.
+import { openProbedSocket } from "@pdo/extension-ui";
 
 /** An entry of a folder of the worktree. */
 export interface Entry {
@@ -126,6 +130,43 @@ export interface TextResults {
   limit: number;
 }
 
+/** An entry of the worktree that changed on disk (`live.rs`, `Changed`). */
+export interface LiveChange {
+  path: string;
+  change: "created" | "modified" | "removed";
+  /** `null` once removed. */
+  kind: "file" | "dir" | null;
+  /** A Fichier ignoré: relayed only while a page shows them. */
+  ignored: boolean;
+}
+
+/** The changes the watcher saw together (`live.rs`, `Batch`). */
+export interface LiveBatch {
+  run: string;
+  changes: LiveChange[];
+  /** Some were left out or lost: read the tree again. */
+  truncated: boolean;
+  /** When it went out, ms since the epoch. */
+  at: number;
+}
+
+/** What the page receives of the live view, while it is open. */
+export interface LiveListener {
+  batch(batch: LiveBatch): void;
+  /** Events may have been lost (a dropped stream, a resync): read again. */
+  lost(): void;
+}
+
+/** The page's hold on the live view of its Run. */
+export interface LiveFeed {
+  /** The toggle of the Fichiers ignorés, for the server's relay. */
+  showIgnored(shown: boolean): void;
+  close(): void;
+}
+
+/** The extension event of a batch, on `/ws`. */
+export const LIVE_EVENT = "worktree_changed";
+
 /** A refusal or an error of a route: `sentence` is what a person reads. */
 export class ApiError extends Error {
   readonly status: number;
@@ -168,6 +209,8 @@ export interface IdeApi {
   status(run: string): Promise<GitStatus>;
   /** A Commit IDE of `paths` alone, as on disk (ADR-0002). */
   commit(run: string, paths: string[], message: string): Promise<Committed>;
+  /** The live view of the worktree's changes, until `close`. */
+  live(run: string, showIgnored: boolean, listener: LiveListener): LiveFeed;
 }
 
 const base = (run: string) => `/ext/ide/v1/runs/${encodeURIComponent(run)}`;
@@ -197,6 +240,62 @@ interface CoreRun {
   node_defs?: { id: string; name?: string }[];
 }
 
+/** Whether `message` (a `/ws` frame) is a batch of `run`'s worktree. */
+export function batchOf(message: unknown, run: string): LiveBatch | null {
+  if (typeof message !== "object" || message === null) return null;
+  const event = message as { type?: unknown; extension?: unknown; name?: unknown; payload?: unknown };
+  if (event.type !== "extension_event" || event.extension !== "ide" || event.name !== LIVE_EVENT) return null;
+  const payload = event.payload as LiveBatch | null;
+  return payload && payload.run === run && Array.isArray(payload.changes) ? payload : null;
+}
+
+/** `/ws` sends a heartbeat every 5 s: silent for this long, it dropped. */
+const STREAM_SILENCE_MS = 20_000;
+
+/** The live view over the sockets: the presence (`/live`) and `/ws`. */
+function liveOverSockets(run: string, showIgnored: boolean, listener: LiveListener): LiveFeed {
+  let ignored = showIgnored;
+  const presence = openProbedSocket(`${base(run)}/live${ignored ? "?ignored=true" : ""}`);
+  const say = () => presence.send(JSON.stringify({ ignored }));
+  presence.onState((state) => {
+    if (state === "ouvert") say();
+  });
+  const stream = openProbedSocket("/ws", { silenceMs: STREAM_SILENCE_MS });
+  let opened = false;
+  stream.onState((state) => {
+    if (state !== "ouvert") return;
+    // Reopened: what happened in between was not heard.
+    if (opened) listener.lost();
+    opened = true;
+  });
+  stream.onMessage((data) => {
+    if (typeof data !== "string") return;
+    let message: unknown;
+    try {
+      message = JSON.parse(data);
+    } catch {
+      return;
+    }
+    if ((message as { type?: unknown } | null)?.type === "resync") {
+      listener.lost();
+      return;
+    }
+    const batch = batchOf(message, run);
+    if (batch) listener.batch(batch);
+  });
+  return {
+    showIgnored: (shown) => {
+      if (shown === ignored) return;
+      ignored = shown;
+      say();
+    },
+    close: () => {
+      presence.close();
+      stream.close();
+    },
+  };
+}
+
 /** The routes, over HTTP. */
 export const httpApi: IdeApi = {
   run: (run) => json<RunInfo>(base(run)),
@@ -217,6 +316,7 @@ export const httpApi: IdeApi = {
     ),
   status: (run) => json<GitStatus>(`${base(run)}/status`),
   commit: (run, paths, message) => json<Committed>(`${base(run)}/commit`, "POST", { paths, message }),
+  live: liveOverSockets,
   summary: async (run) => {
     const state = await json<CoreRun>(`/runs/${encodeURIComponent(run)}`);
     const running = Object.entries(state.nodes ?? {}).find(([, node]) => node.status === "running")?.[0] ?? null;

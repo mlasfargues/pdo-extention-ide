@@ -22,6 +22,11 @@
 //!   [`Status`](crate::git::Status);
 //! - `POST /v1/runs/{run}/commit` `{paths, message}`: a Commit IDE of the
 //!   checked paths alone (ADR-0002), a [`Committed`](crate::git::Committed).
+//! - `GET /v1/runs/{run}/live?ignored=<bool>` (WebSocket): the page's
+//!   presence on the worktree, which keeps its watcher going (`live`); the
+//!   page says `{"ignored": <bool>}` when its toggle changes. Nothing comes
+//!   down this socket but pings: the changes go out on `/ws`, guarded by the
+//!   read of the Run.
 //!
 //! Every write asks the one decision point [`access::decide_write`] first.
 //!
@@ -36,7 +41,11 @@
 
 use std::sync::Arc;
 
+use std::time::Duration;
+
 use pdo_extension_api::axum::extract::rejection::{JsonRejection, QueryRejection};
+use pdo_extension_api::axum::extract::ws::rejection::WebSocketUpgradeRejection;
+use pdo_extension_api::axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use pdo_extension_api::axum::extract::{Path, Query, State};
 use pdo_extension_api::axum::http::StatusCode;
 use pdo_extension_api::axum::response::{IntoResponse, Response};
@@ -48,6 +57,7 @@ use serde::Deserialize;
 
 use crate::access::{self, Refused};
 use crate::git::{self, CommitError};
+use crate::live::{Lease, Watchers};
 use crate::path_guard::{PathError, SafePath, Worktree};
 use crate::search;
 use crate::ui;
@@ -56,13 +66,23 @@ use crate::workspace::{self, NewKind, ReadError, Save, WriteError};
 /// The versions of the API this router serves.
 pub const VERSIONS: &[&str] = &["v1"];
 
-/// What the routes share: the core's Host.
+/// What the routes share: the core's Host, the watchers of the worktrees.
 pub struct Api {
     host: Arc<dyn Host>,
+    watchers: Watchers,
 }
+
+/// How often the live socket pings the page (a proxy drops a silent socket).
+const LIVE_PING: Duration = Duration::from_secs(20);
 
 /// The router of `ide`, to nest under `/ext/ide` (the core does).
 pub fn router(host: Arc<dyn Host>) -> Router {
+    let watchers = Watchers::new(host.clone());
+    router_with(host, watchers)
+}
+
+/// The router of `ide`, its worktrees watched by `watchers`.
+pub fn router_with(host: Arc<dyn Host>, watchers: Watchers) -> Router {
     Router::new()
         .route("/", get(home))
         .route(ui::FILES_PATH, get(ui::file))
@@ -76,7 +96,8 @@ pub fn router(host: Arc<dyn Host>) -> Router {
         .route("/v1/runs/{run}/search", get(search))
         .route("/v1/runs/{run}/status", get(status))
         .route("/v1/runs/{run}/commit", post(commit))
-        .with_state(Arc::new(Api { host }))
+        .route("/v1/runs/{run}/live", get(live))
+        .with_state(Arc::new(Api { host, watchers }))
 }
 
 /// The Actor of a request, as the core identified it; the local operator
@@ -513,4 +534,67 @@ async fn commit(
     .await
     .map_err(|e| ApiError::Internal(e.to_string()))??;
     Ok((StatusCode::CREATED, Json(committed)).into_response())
+}
+
+#[derive(Debug, Deserialize)]
+struct LiveQuery {
+    #[serde(default)]
+    ignored: bool,
+}
+
+/// What the page says on its live socket: its toggle of the Fichiers ignorés.
+#[derive(Debug, Deserialize)]
+struct LiveSay {
+    ignored: bool,
+}
+
+/// `GET /v1/runs/{run}/live` (WebSocket): the page's presence on the
+/// worktree. Refused as the reads are, before the upgrade; then the page
+/// holds the watcher of its Run until the socket ends.
+async fn live(
+    State(api): State<Arc<Api>>,
+    caller: Caller,
+    Path(run): Path<String>,
+    query: Result<Query<LiveQuery>, QueryRejection>,
+    upgrade: Result<WebSocketUpgrade, WebSocketUpgradeRejection>,
+) -> Answer {
+    let Query(query) = query?;
+    let worktree = access::open_for_read(api.host.as_ref(), &actor(caller), &run)?;
+    let upgrade = match upgrade {
+        Ok(upgrade) => upgrade,
+        Err(rejection) => return Ok(rejection.into_response()),
+    };
+    let watchers = api.watchers.clone();
+    let lease =
+        tokio::task::spawn_blocking(move || watchers.acquire(&run, &worktree.path, query.ignored))
+            .await
+            .map_err(|e| ApiError::Internal(e.to_string()))?
+            .map_err(|error| ApiError::Internal(error.to_string()))?;
+    Ok(upgrade.on_upgrade(move |socket| hold(socket, lease)))
+}
+
+/// Keep `lease` while the page's socket lives; its end is the page's
+/// departure.
+async fn hold(mut socket: WebSocket, mut lease: Lease) {
+    let mut ping = tokio::time::interval(LIVE_PING);
+    ping.tick().await;
+    loop {
+        tokio::select! {
+            _ = ping.tick() => {
+                if socket.send(Message::Ping(Default::default())).await.is_err() {
+                    break;
+                }
+            }
+            incoming = socket.recv() => match incoming {
+                Some(Ok(Message::Text(text))) => {
+                    if let Ok(say) = pdo_extension_api::serde_json::from_str::<LiveSay>(text.as_str()) {
+                        lease.show_ignored(say.ignored);
+                    }
+                }
+                Some(Ok(Message::Close(_))) | None | Some(Err(_)) => break,
+                Some(Ok(_)) => {}
+            }
+        }
+    }
+    drop(lease);
 }

@@ -9,6 +9,7 @@
 //! - `search`: a file by its name (Ctrl+P), the lines that hold a text;
 //! - `git`: the state of the changed files, and the Commit IDE (ADR-0002);
 //! - `access`: who reads the files of a Run, and the refusal on an archived one;
+//! - `live`: the watcher of a worktree open in a page, its batches on `/ws`;
 //! - `http`: the routes; `ui`: the bundle and the icon.
 //!
 //! The core calls `start` (which keeps its Host), then `routes` and `ui`.
@@ -16,6 +17,7 @@
 pub mod access;
 pub mod git;
 pub mod http;
+pub mod live;
 pub mod path_guard;
 pub mod search;
 pub mod ui;

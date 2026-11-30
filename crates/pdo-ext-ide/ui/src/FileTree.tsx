@@ -12,9 +12,12 @@
 //
 // A changed file shows its git marker (IIP-6): `M`, `A`, `D`, `U`, its name in
 // the marker's colour.
+// An entry an agent just wrote (IIP-5) flashes and shows a pulsing robot; a
+// folded folder shows it when an entry inside was written.
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Menu, TextInput, type MenuEntry } from "@pdo/extension-ui";
 import {
+  Bot,
   ChevronDown,
   ChevronRight,
   Copy,
@@ -31,7 +34,7 @@ import {
   Trash2,
 } from "lucide-react";
 import type { Entry, Listing, NewKind } from "./api";
-import { joinPath, languageOf, nameProblem, parentOf, STATUS_LABEL } from "./model";
+import { isUnder, joinPath, languageOf, nameProblem, parentOf, STATUS_LABEL } from "./model";
 
 type Loaded = { state: "loading" } | { state: "ok"; listing: Listing } | { state: "error"; message: string };
 
@@ -72,6 +75,8 @@ export interface FileTreeProps {
   dirty?: ReadonlySet<string>;
   /** The git marker of the changed files, by path. */
   statuses?: ReadonlyMap<string, string>;
+  /** The entries an agent wrote lately. */
+  live?: ReadonlySet<string>;
   actions?: TreeActions;
   createRequest?: CreateRequest | null;
 }
@@ -99,6 +104,7 @@ export default function FileTree({
   version = 0,
   dirty = NO_DIRTY,
   statuses = NO_STATUSES,
+  live = NO_DIRTY,
   actions,
   createRequest,
 }: FileTreeProps) {
@@ -269,7 +275,10 @@ export default function FileTree({
           const renaming = editing?.mode === "rename" && editing.entry.path === entry.path;
           const modified = entry.kind === "file" ? dirty.has(entry.path) : false;
           const marker = entry.kind === "file" ? statuses.get(entry.path) : undefined;
+          const written = live.has(entry.path);
+          const writtenInside = !written && !open && entry.kind === "dir" && [...live].some((path) => path !== entry.path && isUnder(path, entry.path));
           const classes = ["ide-tree__row", "d-row"];
+          if (written) classes.push("ide-tree__row--live");
           if (entry.ignored) classes.push("ide-tree__row--ignored");
           if (entry.path === activePath) classes.push("ide-tree__row--active");
           if (modified) classes.push("ide-tree__row--dirty");
@@ -307,6 +316,7 @@ export default function FileTree({
                   data-ignored={entry.ignored ? "true" : undefined}
                   data-dirty={modified ? "true" : undefined}
                   data-git={marker}
+                  data-live={written || writtenInside ? "true" : undefined}
                   className={classes.join(" ")}
                   style={{ paddingLeft: ROW_PAD + level * INDENT }}
                   title={entry.ignored ? `${entry.path} (ignoré, lecture seule)` : entry.path}
@@ -320,6 +330,9 @@ export default function FileTree({
                   <span className={marker ? `ide-tree__name ide-git-name--${marker}` : "ide-tree__name"}>{entry.name}</span>
                   <span className="ide-tree__end">
                     {modified && <span className="ide-tree__dot" aria-label="Non enregistré" />}
+                    {(written || writtenInside) && (
+                      <Bot size={12} className="ide-live-bot" aria-label={written ? "Écrit par un agent" : "Un fichier écrit par un agent à l'intérieur"} />
+                    )}
                     {entry.ignored && <Lock size={11} className="ide-tree__lock" aria-label="Ignoré, lecture seule" />}
                     {marker && (
                       <span className={`ide-git ide-git--${marker}`} title={STATUS_LABEL[marker] ?? marker}>

@@ -74,10 +74,6 @@ export const TextArea = forwardRef<HTMLTextAreaElement, TextAreaProps>(function 
   return <textarea ref={ref} aria-invalid={invalid || undefined} {...rest} />;
 });
 
-export function Avatar({ name, title }: { name: string; title?: string; size?: number; actor?: unknown; kind?: string }) {
-  return <span data-avatar={name} title={title ?? name} />;
-}
-
 interface IconButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, "children"> {
   icon: Icon;
   label: string;
@@ -344,4 +340,28 @@ export function ConfirmDialog({
       </button>
     </div>
   );
+}
+
+export function Avatar({ name, kind, title }: { name: string; kind?: string; size?: number; title?: string; actor?: unknown }) {
+  return <span data-testid="avatar" data-avatar={name} data-kind={kind} title={title ?? name} />;
+}
+
+/** The sockets the page opened, by path; never connected under Vitest. */
+export const sockets: { path: string; sent: string[]; closed: boolean }[] = [];
+
+export function openProbedSocket(path: string) {
+  const socket = { path, sent: [] as string[], closed: false };
+  sockets.push(socket);
+  return {
+    state: "connexion",
+    send: (data: string) => {
+      socket.sent.push(data);
+      return false;
+    },
+    onMessage: () => () => undefined,
+    onState: () => () => undefined,
+    close: () => {
+      socket.closed = true;
+    },
+  };
 }
