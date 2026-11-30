@@ -229,6 +229,7 @@ export function Modal({
   footerNote,
   actions,
   onClose,
+  size,
   "data-testid": testId,
 }: {
   title: ReactNode;
@@ -241,7 +242,7 @@ export function Modal({
   "data-testid"?: string;
 }) {
   return (
-    <div role="dialog" aria-label={typeof title === "string" ? title : undefined} data-testid={testId}>
+    <div role="dialog" aria-label={typeof title === "string" ? title : undefined} data-size={size} data-testid={testId}>
       <h2>{title}</h2>
       <button type="button" aria-label="Fermer" onClick={onClose} />
       {children}
@@ -259,7 +260,7 @@ export function ConfirmDialog({
   consequence,
   target,
   actionLabel,
-  cancelLabel = "Annuler",
+  cancelLabel = "Cancel", // the kit's default: the page names it « Annuler »
   onConfirm,
   onClose,
   children,

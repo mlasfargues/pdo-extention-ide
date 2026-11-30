@@ -186,6 +186,8 @@ describe("editing in the IDE lite", () => {
     const modal = await screen.findByTestId("conflict-modal");
     expect(modal).toHaveTextContent("Le fichier a changé sur le disque");
     expect(modal).toHaveTextContent("src/lib.rs a été modifié depuis que vous l'avez ouvert");
+    // Wide enough for the note beside the three buttons.
+    expect(modal).toHaveAttribute("data-size", "l");
     expect(modal).toHaveTextContent(`Empreinte lue ${readWith.replace("sha256:", "").slice(0, 8)}`);
     expect(within(modal).getByRole("button", { name: "Annuler" })).toBeInTheDocument();
     expect(within(modal).getByRole("button", { name: "Écraser avec ma version" })).toHaveAttribute("data-tone", "danger");
@@ -279,6 +281,7 @@ describe("editing in the IDE lite", () => {
     await userEvent.click(within(main).getByRole("button", { name: "Actions sur main.rs" }));
     await userEvent.click(screen.getByRole("menuitem", { name: "Supprimer" }));
     const confirm = screen.getByRole("alertdialog", { name: "Supprimer main.rs ?" });
+    expect(within(confirm).getByRole("button", { name: "Annuler" })).toBeInTheDocument();
     expect(confirm).toHaveTextContent("src/main.rs");
     await userEvent.click(within(confirm).getByRole("button", { name: "Supprimer" }));
     await waitFor(() => expect(screen.queryByRole("treeitem", { name: "main.rs" })).toBeNull());
@@ -318,6 +321,7 @@ describe("editing in the IDE lite", () => {
     // Escape: the page asks, with the files not saved.
     await userEvent.keyboard("{Escape}");
     const leave = screen.getByRole("alertdialog", { name: "Fermer l'IDE lite sans enregistrer ?" });
+    expect(within(leave).getByRole("button", { name: "Annuler" })).toBeInTheDocument();
     expect(within(leave).getByRole("list", { name: "Fichiers non enregistrés" })).toHaveTextContent("src/lib.rs");
     await userEvent.click(within(leave).getByRole("button", { name: "Fermer sans enregistrer" }));
     expect(shell.close).toHaveBeenCalled();

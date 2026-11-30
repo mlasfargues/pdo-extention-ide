@@ -467,6 +467,7 @@ export default function IdePage({ context, shell, api = httpApi }: IdePageProps)
           consequence="Modifications perdues"
           target={closing}
           actionLabel="Fermer sans enregistrer"
+          cancelLabel="Annuler"
           danger
           onConfirm={() => {
             discard(closing);
@@ -480,6 +481,7 @@ export default function IdePage({ context, shell, api = httpApi }: IdePageProps)
           title="Fermer l'IDE lite sans enregistrer ?"
           consequence="Modifications perdues"
           actionLabel="Fermer sans enregistrer"
+          cancelLabel="Annuler"
           danger
           onConfirm={() => {
             setLeaving(false);
@@ -500,6 +502,7 @@ export default function IdePage({ context, shell, api = httpApi }: IdePageProps)
           consequence={deleting.kind === "dir" ? "Le dossier et son contenu" : "Suppression définitive"}
           target={deleting.path}
           actionLabel="Supprimer"
+          cancelLabel="Annuler"
           pendingLabel="Suppression…"
           failedTitle="Suppression impossible"
           danger
@@ -530,7 +533,8 @@ function ConflictModal({
     <Modal
       title={gone ? "Le fichier a été supprimé du disque" : "Le fichier a changé sur le disque"}
       icon={<TriangleAlert size={14} aria-hidden="true" />}
-      size="m"
+      // Three buttons leave the « m » footer no room for « Empreinte lue <hash> »: « l » shows it whole.
+      size={gone ? "m" : "l"}
       onClose={onCancel}
       data-testid="conflict-modal"
       footerNote={
