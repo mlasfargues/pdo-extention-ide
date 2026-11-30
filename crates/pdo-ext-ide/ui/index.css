@@ -3,7 +3,12 @@
    `ide-`: the sheet is installed in the page's document. */
 
 .ide-page {
+  /* The shell's <main> is a flex row: the page takes all of it, whatever the
+     width of its content (the editor's longest line, an empty state). */
   display: flex;
+  flex: 1 1 0;
+  width: 100%;
+  min-width: 0;
   height: 100%;
   min-height: 0;
   background: var(--surface-0);

@@ -45,7 +45,7 @@ function editorLines(): string[] {
 describe("the IDE lite of a Run", () => {
   it("names the Run in the shell's header, with its branch and the Node at work", async () => {
     const { header } = page();
-    await waitFor(() => expect(header.breadcrumb).toEqual(["IDE lite : arbre et onglets"]));
+    await waitFor(() => expect(header.breadcrumb).toEqual(["› IDE lite : arbre et onglets"]));
     expect(header.title).toBe("IDE lite");
     render(<>{header.actions}</>);
     const chips = screen.getAllByTestId("chip").map((chip) => chip.textContent);

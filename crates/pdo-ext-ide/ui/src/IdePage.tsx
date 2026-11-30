@@ -61,7 +61,9 @@ export default function IdePage({ context, shell, api = httpApi }: IdePageProps)
   // The shell's header: « IDE lite › <Run> », the branch, the Node at work.
   useEffect(() => {
     shell.setTitle("IDE lite", SquareCode);
-    shell.setBreadcrumb([summary?.name ?? run ?? ""]);
+    // The core draws its chevron between two crumbs only, none after the
+    // title: the « › » of the mockup comes with the Run's name.
+    shell.setBreadcrumb([`› ${summary?.name ?? run ?? ""}`]);
     const branch = info.state === "ok" ? info.value.branch : null;
     shell.setActions(
       <span className="ide-header">
