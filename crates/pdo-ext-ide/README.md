@@ -82,7 +82,7 @@ l'objet d'IIP-8.
 | `POST /v1/runs/{run}/entries/rename` `{from, to}` | l'entrée renommée ; 409 `exists` |
 | `DELETE /v1/runs/{run}/entries?path=<chemin>` | 204 ; un dossier est supprimé avec son contenu, un lien symbolique est supprimé lui-même |
 | `GET /v1/runs/{run}/files?q=<nom>` | `{query, files: [{path, status}], truncated, limit: 12}` : les meilleurs d'abord ; sans `q`, les fichiers changés selon git, par chemin |
-| `GET /v1/runs/{run}/status` | `{files: [{path, status}]}` : les fichiers changés selon git (`git status`, non suivis compris, ignorés exclus), par chemin |
+| `GET /v1/runs/{run}/status` | `{files: [{path, status}]}` : les fichiers changés selon git (`git status`, non suivis compris, ignorés exclus, ainsi que les fichiers de PDO : non suivis sous `.pdo/` et tout `.pdo/artifacts/`), par chemin |
 | `POST /v1/runs/{run}/commit` `{paths, message}` | 201 `{sha, short, branch, files, message, author}` ; 400 `invalid` sans message, sans chemin ou pour un chemin sans changement ; 409 `locked` si git est occupé (rien n'est commité, à réessayer) |
 | `GET /v1/runs/{run}/search?q=<texte>&case=<bool>&regex=<bool>` | `{query, case_sensitive, regex, matches: [{path, line, column, length, fragments: [{text, hit}]}], truncated, limit: 200}` ; `column` et `length` en unités UTF-16 (celles de l'éditeur) ; 400 `invalid` sous 2 caractères ou pour une expression invalide |
 

@@ -99,6 +99,9 @@ async fn the_changed_files_carry_their_marker() {
     git(&repo, &["add", "src/staged.rs"]);
     // An ignored file is never a change.
     write(&repo, "debug.log", "noise\n");
+    // Nor are PDO's own files in a Run's worktree.
+    write(&repo, ".pdo/prompts/node.md", "prompt\n");
+    write(&repo, ".pdo/artifacts/node/out/output.md", "out\n");
 
     let (_, body) = api.get(&status_path()).await;
     assert_eq!(
@@ -359,6 +362,7 @@ async fn a_commit_needs_a_message_and_a_changed_file() {
     let (api, host) = client(folder.path());
     host.run(RUN, &repo, true, Some(PROJECT));
     write(&repo, "src/lib.rs", "// edited\n");
+    write(&repo, ".pdo/prompts/node.md", "prompt\n");
     let before = git(&repo, &["rev-parse", "HEAD"]);
 
     for (body, wanted) in [
@@ -376,6 +380,10 @@ async fn a_commit_needs_a_message_and_a_changed_file() {
         ),
         (
             json!({ "paths": ["build.log"], "message": "m" }),
+            StatusCode::BAD_REQUEST,
+        ),
+        (
+            json!({ "paths": [".pdo/prompts/node.md"], "message": "m" }),
             StatusCode::BAD_REQUEST,
         ),
         (

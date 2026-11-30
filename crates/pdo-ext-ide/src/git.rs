@@ -145,12 +145,21 @@ pub(crate) fn parse_statuses(stdout: &[u8]) -> HashMap<String, String> {
             (' ', y) => y,
             (x, _) => x,
         };
-        if path.ends_with('/') {
+        if path.ends_with('/') || is_pdo_own(path, marker) {
             continue;
         }
         statuses.insert(path.to_string(), marker.to_string());
     }
     statuses
+}
+
+/// PDO's own files in a Run's worktree, never a change of the Utilisateur:
+/// the untracked files under `.pdo/` (the prompts and artifacts PDO writes
+/// there for its Nodes), and anything under `.pdo/artifacts/`, which PDO
+/// keeps out of its own commits too. A file of `.pdo/` the repository
+/// tracks (a pipeline, say) keeps its marker.
+fn is_pdo_own(path: &str, marker: char) -> bool {
+    path.starts_with(".pdo/artifacts/") || (marker == 'U' && path.starts_with(".pdo/"))
 }
 
 /// The git identity of the daemon (its committer), when it has one.
@@ -486,6 +495,17 @@ mod tests {
         assert_eq!(statuses["gone.rs"], "D");
         assert_eq!(statuses["added-then-gone.rs"], "D");
         assert!(!statuses.contains_key("a.rs"));
+    }
+
+    #[test]
+    fn pdo_own_files_are_no_change() {
+        let out = b"?? .pdo/prompts/n.md\0?? .pdo/artifacts/n/out/output.md\0 M .pdo/artifacts/x.md\0 M .pdo/pipelines/p.yaml\0?? .pdorc\0";
+        let statuses = parse_statuses(out);
+        assert!(!statuses.contains_key(".pdo/prompts/n.md"));
+        assert!(!statuses.contains_key(".pdo/artifacts/n/out/output.md"));
+        assert!(!statuses.contains_key(".pdo/artifacts/x.md"));
+        assert_eq!(statuses[".pdo/pipelines/p.yaml"], "M");
+        assert_eq!(statuses[".pdorc"], "U");
     }
 
     #[test]
