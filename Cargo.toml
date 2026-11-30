@@ -25,6 +25,10 @@ pdo-daemon = { git = "https://github.com/Loulen/prompt-driven-orchestrator", tag
 # --- Third party: same majors as the core and acogni-driver -------------------
 serde = { version = "1", features = ["derive"] }
 sha2 = "0.10"
+# The full-text search of the IDE lite (IIP-7): the engine the core's tree
+# already carries (`regex` is built on it), with its escaping.
+regex-automata = "0.4"
+regex-syntax = "0.8"
 tokio = { version = "1", features = ["full"] }
 tower = { version = "0.5", features = ["util"] }
 tempfile = "3"

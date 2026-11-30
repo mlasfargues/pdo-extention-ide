@@ -3,7 +3,7 @@
 // uses of it, drawn with plain elements that keep the roles and names of the
 // real primitives. A test reads what was copied in `copied` and the toasts
 // shown in `toasts`.
-import { forwardRef, type ButtonHTMLAttributes, type ComponentType, type ReactElement, type ReactNode } from "react";
+import { forwardRef, type ButtonHTMLAttributes, type ComponentType, type InputHTMLAttributes, type ReactElement, type ReactNode } from "react";
 
 export const version = "0.38.0";
 export const major = 0;
@@ -112,3 +112,9 @@ export function Banner({ title, text, actions, tone }: { tone: string; title: st
     </div>
   );
 }
+
+export const TextInput = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputElement> & { mono?: boolean; invalid?: boolean; small?: boolean }>(
+  function TextInput({ mono: _mono, invalid, small: _small, ...rest }, ref) {
+    return <input ref={ref} aria-invalid={invalid ? true : undefined} {...rest} />;
+  },
+);

@@ -258,3 +258,18 @@ pub fn write(root: &Path, relative: &str, content: impl AsRef<[u8]>) {
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     std::fs::write(path, content).unwrap();
 }
+
+/// `/ext/ide/v1/runs/<RUN>/files?q=…`: the files found by name.
+pub fn files(query: &str) -> String {
+    format!("/ext/ide/v1/runs/{RUN}/files?q={}", encode(query))
+}
+
+/// `/ext/ide/v1/runs/<RUN>/search?q=…`, with `&case=true` and `&regex=true`.
+pub fn search(query: &str, case: bool, regex: bool) -> String {
+    format!(
+        "/ext/ide/v1/runs/{RUN}/search?q={}{}{}",
+        encode(query),
+        if case { "&case=true" } else { "" },
+        if regex { "&regex=true" } else { "" }
+    )
+}

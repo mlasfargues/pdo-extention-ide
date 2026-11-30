@@ -5,8 +5,8 @@ L'**IDE lite** d'un Run : une page plein écran, ouverte depuis la barre du Run,
 Vocabulaire : [`CONTEXT.md`](../../CONTEXT.md) ; décisions : [`docs/adr/`](../../docs/adr/) ;
 spec : story IIP-1.
 
-État : **lecture seule** (IIP-3). L'édition (IIP-4), la vue en direct des écritures d'agent
-(IIP-5), le commit (IIP-6), Ctrl+P et la recherche (IIP-7) suivent.
+État : **lecture seule** (IIP-3), avec Ctrl+P et la recherche plein texte (IIP-7). L'édition
+(IIP-4), la vue en direct des écritures d'agent (IIP-5) et le commit (IIP-6) suivent.
 
 ## Ce que fait l'extension
 
@@ -22,6 +22,20 @@ spec : story IIP-1.
   avec « Copier le chemin » ; CodeMirror 6 en lecture seule, thémé par les tokens du core ; barre
   d'état (Ln/Col, langage, UTF-8, Lecture seule). Un fichier binaire ou de plus de 1 Mo n'est pas
   affiché (`EmptyState` avec sa taille).
+- **Ctrl+P** (ou la loupe de l'en-tête) ouvre la palette propre à la page (pas une Source du
+  Ctrl+K du core) : 600 px centrée sous l'en-tête, sur `--scrim` ; 12 fichiers au plus, classés
+  par le serveur (correspondance approximative sur le chemin, bonus au nom du fichier), avec
+  icône, nom, dossier et marqueur git (`M`, `A`, `D`, `R`, `U` non suivi). Sans saisie :
+  « Récents et modifiés » (les fichiers ouverts dans la page, puis ceux que git voit changés).
+  ↑↓, Entrée, Échap (`preventDefault` : la page reste ouverte). Sans résultat, renvoi vers
+  Ctrl+Shift+F.
+- **L'onglet Recherche** (Ctrl+Shift+F) cherche dans le contenu, côté serveur, à partir de
+  2 caractères, avec les bascules « Respecter la casse » et « Expression régulière » : ligne de
+  synthèse « n résultats dans m fichiers · fichiers ignorés exclus », résultats groupés par
+  fichier, occurrences surlignées. Un clic ouvre le fichier à la ligne : curseur au début de
+  l'occurrence (sélectionnée), ligne mise en évidence et centrée. Au-delà de **200 lignes**
+  (plafond fixé par IIP-7), un `Banner` dit « Seuls les 200 premiers résultats sont montrés :
+  précisez la recherche ».
 - **L'arbre** se charge dossier par dossier. `.git` n'est jamais montré. Les fichiers ignorés
   (toutes les règles de git, `git check-ignore`) sont masqués ; la bascule les montre en
   italique, avec un cadenas.
@@ -33,6 +47,14 @@ spec : story IIP-1.
 | `GET /v1/runs/{run}` | `{run, branch}` |
 | `GET /v1/runs/{run}/tree?path=<dossier>&ignored=<bool>` | `{path, ignored, entries: [{name, path, kind: "dir"\|"file", ignored}]}`, dossiers d'abord |
 | `GET /v1/runs/{run}/file?path=<fichier>` | `{path, size, fingerprint: "sha256:<hex>", binary, too_large, ignored, content}` ; `content` est `null` pour un binaire ou plus de 1 Mo |
+| `GET /v1/runs/{run}/files?q=<nom>` | `{query, files: [{path, status}], truncated, limit: 12}` : les meilleurs d'abord ; sans `q`, les fichiers changés selon git, par chemin |
+| `GET /v1/runs/{run}/search?q=<texte>&case=<bool>&regex=<bool>` | `{query, case_sensitive, regex, matches: [{path, line, column, length, fragments: [{text, hit}]}], truncated, limit: 200}` ; `column` et `length` en unités UTF-16 (celles de l'éditeur) ; 400 `invalid` sous 2 caractères ou pour une expression invalide |
+
+- **Recherche** : seuls les fichiers que git liste (suivis ou non suivis, `git ls-files
+  --exclude-standard`) sont parcourus : jamais un Fichier ignoré ni `.git`, ni un lien qui sort du
+  worktree. La recherche plein texte écarte aussi les binaires et les fichiers de plus de 1 Mo.
+  Une ligne longue est coupée autour de sa première occurrence (`…`). Les deux routes s'arrêtent
+  à leur plafond et le disent (`truncated`).
 
 - **Droits** : chaque route demande au Host `run` × `read` **et** `ide/worktree` × `read`, visant le
   Run et placées dans son Projet, avant de regarder le disque. Un refus est celui du core (403
@@ -94,8 +116,9 @@ Vitest, `ui/src/test/extensionUi.tsx` en est le double.
 
 - `make test` : `cargo test -p pdo-ext-ide` (les routes sur un vrai dépôt git temporaire, avec un
   Host de test qui joue une extension de droits : Reader, Developer, refus, lecture de l'extension
-  retenue, Run archivé, traversée, liens symboliques, `.git`, ignorés, binaire, plus de 1 Mo) et
-  `vitest` (arbre, onglets, page, modèle, commande).
+  retenue, Run archivé, traversée, liens symboliques, `.git`, ignorés, binaire, plus de 1 Mo ;
+  recherche par nom et plein texte : plafonds, exclusions, droits) et `vitest` (arbre, onglets,
+  page, modèle, commande, palette Ctrl+P, panneau Recherche).
 - `make lint` : `cargo fmt --check`, `clippy -D warnings`, `tsc`.
 - `make scoped` : les mêmes, limités aux parties changées depuis `BASE`.
 

@@ -3,16 +3,25 @@
 // holds the header (« IDE lite › <Run> », the branch, the Node at work) and
 // closes on ✕ or Escape. A 300 px sidebar holds the tree of the worktree; the
 // files open in tabs, coloured by CodeMirror 6, under a path bar and over a
-// status bar.
-import { useCallback, useEffect, useMemo, useState } from "react";
+// status bar. Ctrl+P opens the page's own palette (a file by its name);
+// Ctrl+Shift+F the Recherche panel of the sidebar (IIP-7), whose lines open
+// their file at that line.
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Banner, Chip, copyToClipboard, EmptyState, IconButton, Tabs, toast } from "@pdo/extension-ui";
-import { Copy, Eye, EyeOff, FileWarning, Folder, GitBranch, ListCollapse, LoaderCircle, Lock, SquareCode } from "lucide-react";
-import { httpApi, type Entry, type FileContent, type IdeApi, type RunInfo, type RunSummary } from "./api";
-import CodeView, { type Cursor } from "./CodeView";
+import { Copy, Eye, EyeOff, FileWarning, Folder, GitBranch, ListCollapse, LoaderCircle, Lock, Search, SquareCode } from "lucide-react";
+import { httpApi, type Entry, type FileContent, type IdeApi, type RunInfo, type RunSummary, type TextMatch } from "./api";
+import CodeView, { type Cursor, type Target } from "./CodeView";
 import EditorTabs from "./EditorTabs";
 import FileTree from "./FileTree";
-import { closeTab, formatSize, languageOf, NO_TABS, openTab, runOfPath, type TabsState } from "./model";
+import { closeTab, formatSize, languageOf, NO_TABS, openTab, runOfPath, touch, type TabsState } from "./model";
+import QuickOpen from "./QuickOpen";
+import SearchPanel, { type SearchOptions, type SearchPanelHandle } from "./SearchPanel";
 import type { PageProps } from "./contract";
+
+type Panel = "files" | "search";
+
+/** Where a file was asked to open: its path and the occurrence. */
+type FileTarget = Target & { path: string };
 
 type Loaded<T> = { state: "loading" } | { state: "ok"; value: T } | { state: "error"; message: string };
 
@@ -32,6 +41,17 @@ export default function IdePage({ context, shell, api = httpApi }: IdePageProps)
   const [tabs, setTabs] = useState<TabsState>(NO_TABS);
   const [files, setFiles] = useState<ReadonlyMap<string, Loaded<FileContent>>>(() => new Map());
   const [cursor, setCursor] = useState<Cursor>({ line: 1, column: 1 });
+  const [panel, setPanel] = useState<Panel>("files");
+  const [palette, setPalette] = useState(false);
+  const [recents, setRecents] = useState<string[]>([]);
+  const [target, setTarget] = useState<FileTarget | null>(null);
+  const searchPanel = useRef<SearchPanelHandle>(null);
+  const [focusSearch, setFocusSearch] = useState(0);
+  // The Recherche panel mounts the first time it is shown, then keeps its query.
+  const [searchShown, setSearchShown] = useState(false);
+  useEffect(() => {
+    if (panel === "search") setSearchShown(true);
+  }, [panel]);
 
   // The Run: refused, archived or unknown, the page says why and shows nothing.
   useEffect(() => {
@@ -39,6 +59,8 @@ export default function IdePage({ context, shell, api = httpApi }: IdePageProps)
     setTabs(NO_TABS);
     setFiles(new Map());
     setSummary(null);
+    setRecents([]);
+    setTarget(null);
     if (!run) {
       setInfo({ state: "error", message: "Aucun Run dans le lien de la page." });
       return;
@@ -58,7 +80,8 @@ export default function IdePage({ context, shell, api = httpApi }: IdePageProps)
     };
   }, [api, run]);
 
-  // The shell's header: « IDE lite › <Run> », the branch, the Node at work.
+  // The shell's header: « IDE lite › <Run> », the branch, the Node at work,
+  // and the palette's button.
   useEffect(() => {
     shell.setTitle("IDE lite", SquareCode);
     // The core draws its chevron between two crumbs only, none after the
@@ -77,6 +100,7 @@ export default function IdePage({ context, shell, api = httpApi }: IdePageProps)
             {`Node ${summary.runningNode} en cours`}
           </Chip>
         )}
+        <IconButton icon={Search} size="sm" label="Ouvrir un fichier" kbd="Ctrl+P" onClick={() => setPalette(true)} />
       </span>,
     );
   }, [shell, run, summary, info]);
@@ -86,8 +110,10 @@ export default function IdePage({ context, shell, api = httpApi }: IdePageProps)
   const load = useCallback((path: string, ignored: boolean) => api.tree(run ?? "", path, ignored), [api, run]);
 
   const open = useCallback(
-    (path: string) => {
+    (path: string, at?: Omit<Target, "key">) => {
       setTabs((before) => openTab(before, path));
+      setRecents((before) => touch(before, path));
+      setTarget((before) => (at ? { ...at, path, key: (before?.key ?? 0) + 1 } : before?.path === path ? null : before));
       const known = files.get(path);
       if (!run || (known && known.state !== "error")) return;
       setFiles((before) => new Map(before).set(path, { state: "loading" }));
@@ -108,13 +134,36 @@ export default function IdePage({ context, shell, api = httpApi }: IdePageProps)
     });
   }, []);
 
-  // Ctrl+W closes the tab on screen (Escape is the shell's: it closes the page).
+  const find = useCallback((query: string) => api.find(run ?? "", query), [api, run]);
+  const search = useCallback((query: string, options: SearchOptions) => api.search(run ?? "", query, options), [api, run]);
+  const openMatch = useCallback(
+    (match: TextMatch) => open(match.path, { line: match.line, column: match.column, length: match.length }),
+    [open],
+  );
+
+  // Ctrl+Shift+F: the field of the Recherche panel, once it is shown.
+  useEffect(() => {
+    if (focusSearch > 0) searchPanel.current?.focus();
+  }, [focusSearch]);
+
+  // Ctrl+W closes the tab on screen, Ctrl+P opens the palette, Ctrl+Shift+F
+  // the Recherche panel (Escape is the shell's: it closes the page).
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if ((event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === "w") {
+      if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
+      const key = event.key.toLowerCase();
+      if (!event.shiftKey && key === "w") {
         if (!tabs.active) return;
         event.preventDefault();
         close(tabs.active);
+      } else if (!event.shiftKey && key === "p") {
+        event.preventDefault();
+        setPalette(true);
+      } else if (event.shiftKey && key === "f") {
+        event.preventDefault();
+        setPalette(false);
+        setPanel("search");
+        setFocusSearch((count) => count + 1);
       }
     };
     document.addEventListener("keydown", onKey);
@@ -145,27 +194,42 @@ export default function IdePage({ context, shell, api = httpApi }: IdePageProps)
     <div className="ide-page">
       <aside className="ide-side">
         <div className="ide-side__tabs">
-          <Tabs items={[{ value: "files", label: "Fichiers", icon: Folder }]} value="files" onChange={() => undefined} label="Panneaux de l'IDE lite" />
+          <Tabs
+            items={[
+              { value: "files", label: "Fichiers", icon: Folder },
+              { value: "search", label: "Recherche", icon: Search, kbd: "Ctrl+Shift+F" },
+            ]}
+            value={panel}
+            onChange={setPanel}
+            label="Panneaux de l'IDE lite"
+          />
         </div>
-        <div className="ide-side__head d-bar">
-          <span className="d-caps">Worktree</span>
-          <span className="ide-side__actions">
-            <IconButton
-              icon={showIgnored ? Eye : EyeOff}
-              size="sm"
-              label={showIgnored ? "Masquer les fichiers ignorés" : "Afficher les fichiers ignorés"}
-              description="En lecture seule ; .git n'est jamais montré"
-              pressed={showIgnored}
-              onClick={() => setShowIgnored((shown) => !shown)}
-            />
-            <IconButton icon={ListCollapse} size="sm" label="Tout replier" onClick={() => setCollapseKey((key) => key + 1)} />
-          </span>
-        </div>
-        {info.state === "ok" ? (
-          <FileTree load={load} showIgnored={showIgnored} activePath={active} onOpen={(entry: Entry) => open(entry.path)} collapseKey={collapseKey} />
-        ) : (
-          <div className="ide-tree__note d-meta">Chargement…</div>
+        {(searchShown || panel === "search") && (
+          <div className="ide-side__panel" hidden={panel !== "search"}>
+            <SearchPanel ref={searchPanel} search={search} onOpen={openMatch} />
+          </div>
         )}
+        <div className="ide-side__panel" hidden={panel !== "files"}>
+          <div className="ide-side__head d-bar">
+            <span className="d-caps">Worktree</span>
+            <span className="ide-side__actions">
+              <IconButton
+                icon={showIgnored ? Eye : EyeOff}
+                size="sm"
+                label={showIgnored ? "Masquer les fichiers ignorés" : "Afficher les fichiers ignorés"}
+                description="En lecture seule ; .git n'est jamais montré"
+                pressed={showIgnored}
+                onClick={() => setShowIgnored((shown) => !shown)}
+              />
+              <IconButton icon={ListCollapse} size="sm" label="Tout replier" onClick={() => setCollapseKey((key) => key + 1)} />
+            </span>
+          </div>
+          {info.state === "ok" ? (
+            <FileTree load={load} showIgnored={showIgnored} activePath={active} onOpen={(entry: Entry) => open(entry.path)} collapseKey={collapseKey} />
+          ) : (
+            <div className="ide-tree__note d-meta">Chargement…</div>
+          )}
+        </div>
       </aside>
       <section className="ide-main">
         <EditorTabs tabs={editorTabs} active={active} onSelect={(path) => setTabs((before) => ({ ...before, active: path }))} onClose={close} />
@@ -173,7 +237,7 @@ export default function IdePage({ context, shell, api = httpApi }: IdePageProps)
           <>
             <PathBar path={active} />
             <div className="ide-editor">
-              <Editor path={active} file={file} onCursor={setCursor} />
+              <Editor path={active} file={file} onCursor={setCursor} target={target?.path === active ? target : null} />
             </div>
             <StatusBar path={active} file={file} cursor={cursor} />
           </>
@@ -185,6 +249,7 @@ export default function IdePage({ context, shell, api = httpApi }: IdePageProps)
           </div>
         )}
       </section>
+      {palette && <QuickOpen find={find} recents={recents} onOpen={(path) => open(path)} onClose={() => setPalette(false)} />}
     </div>
   );
 }
@@ -211,7 +276,17 @@ function PathBar({ path }: { path: string }) {
 }
 
 /** The file on screen: its text, or why it is not shown. */
-function Editor({ path, file, onCursor }: { path: string; file: Loaded<FileContent> | undefined; onCursor: (cursor: Cursor) => void }) {
+function Editor({
+  path,
+  file,
+  onCursor,
+  target,
+}: {
+  path: string;
+  file: Loaded<FileContent> | undefined;
+  onCursor: (cursor: Cursor) => void;
+  target: Target | null;
+}) {
   if (!file || file.state === "loading") {
     return (
       <div className="ide-editor__state">
@@ -243,7 +318,7 @@ function Editor({ path, file, onCursor }: { path: string; file: Loaded<FileConte
       </div>
     );
   }
-  return <CodeView path={path} text={content.content} language={languageOf(path).id} onCursor={onCursor} />;
+  return <CodeView path={path} text={content.content} language={languageOf(path).id} onCursor={onCursor} target={target} />;
 }
 
 /** Ln/Col, the language, the encoding; at the right, the state. */

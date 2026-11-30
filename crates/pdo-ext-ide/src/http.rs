@@ -5,7 +5,11 @@
 //! - `GET /v1/runs/{run}`: `{run, branch}`;
 //! - `GET /v1/runs/{run}/tree?path=<dir>&ignored=<bool>`: the entries of one
 //!   folder (the worktree itself without `path`), a [`Listing`](crate::workspace::Listing);
-//! - `GET /v1/runs/{run}/file?path=<file>`: a [`FileContent`](crate::workspace::FileContent).
+//! - `GET /v1/runs/{run}/file?path=<file>`: a [`FileContent`](crate::workspace::FileContent);
+//! - `GET /v1/runs/{run}/files?q=<name>`: the files found by name (Ctrl+P), a
+//!   [`NameResults`](crate::search::NameResults);
+//! - `GET /v1/runs/{run}/search?q=<text>&case=<bool>&regex=<bool>`: the lines
+//!   that hold a text, a [`TextResults`](crate::search::TextResults).
 //!
 //! Errors: `{"error": <slug>, "message"}` with `invalid` (400), `path_refused`
 //! (403: out of the worktree, `.git`), `not_found` (404), `internal` (500); a
@@ -26,6 +30,7 @@ use serde::Deserialize;
 
 use crate::access::{self, Refused};
 use crate::path_guard::{PathError, SafePath, Worktree};
+use crate::search;
 use crate::ui;
 use crate::workspace::{self, ReadError};
 
@@ -46,6 +51,8 @@ pub fn router(host: Arc<dyn Host>) -> Router {
         .route("/v1/runs/{run}", get(run))
         .route("/v1/runs/{run}/tree", get(tree))
         .route("/v1/runs/{run}/file", get(file))
+        .route("/v1/runs/{run}/files", get(files))
+        .route("/v1/runs/{run}/search", get(search))
         .with_state(Arc::new(Api { host }))
 }
 
@@ -82,6 +89,7 @@ impl From<ReadError> for ApiError {
     fn from(error: ReadError) -> Self {
         match error {
             ReadError::WrongKind(message) => ApiError::Invalid(message.to_string()),
+            ReadError::Invalid(message) => ApiError::Invalid(message),
             ReadError::Io(error) if error.kind() == std::io::ErrorKind::NotFound => {
                 ApiError::Path(PathError::NotFound)
             }
@@ -198,4 +206,50 @@ async fn file(
     let Query(query) = query?;
     let content = guarded(&api, caller, &run, query.path, workspace::read).await?;
     Ok(Json(content).into_response())
+}
+
+#[derive(Debug, Deserialize)]
+struct FilesQuery {
+    #[serde(default)]
+    q: String,
+}
+
+/// `GET /v1/runs/{run}/files`: the files whose path matches `q`, the best
+/// first; the changed ones without `q`.
+async fn files(
+    State(api): State<Arc<Api>>,
+    caller: Caller,
+    Path(run): Path<String>,
+    query: Result<Query<FilesQuery>, QueryRejection>,
+) -> Answer {
+    let Query(query) = query?;
+    let found = guarded(&api, caller, &run, String::new(), move |worktree, _| {
+        search::by_name(worktree, &query.q)
+    })
+    .await?;
+    Ok(Json(found).into_response())
+}
+
+#[derive(Debug, Deserialize)]
+struct SearchQuery {
+    q: String,
+    #[serde(default)]
+    case: bool,
+    #[serde(default)]
+    regex: bool,
+}
+
+/// `GET /v1/runs/{run}/search`: the lines that hold `q`.
+async fn search(
+    State(api): State<Arc<Api>>,
+    caller: Caller,
+    Path(run): Path<String>,
+    query: Result<Query<SearchQuery>, QueryRejection>,
+) -> Answer {
+    let Query(query) = query?;
+    let found = guarded(&api, caller, &run, String::new(), move |worktree, _| {
+        search::by_text(worktree, &query.q, query.case, query.regex)
+    })
+    .await?;
+    Ok(Json(found).into_response())
 }
