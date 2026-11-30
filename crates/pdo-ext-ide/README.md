@@ -1,0 +1,106 @@
+# `pdo-ext-ide`, l'extension IDE lite
+
+L'**IDE lite** d'un Run : une page plein écran, ouverte depuis la barre du Run, qui montre le
+**Worktree du Run** (dépôt primaire) en arbre et ses fichiers en onglets, colorés par CodeMirror 6.
+Vocabulaire : [`CONTEXT.md`](../../CONTEXT.md) ; décisions : [`docs/adr/`](../../docs/adr/) ;
+spec : story IIP-1.
+
+État : **lecture seule** (IIP-3). L'édition (IIP-4), la vue en direct des écritures d'agent
+(IIP-5), le commit (IIP-6), Ctrl+P et la recherche (IIP-7) suivent.
+
+## Ce que fait l'extension
+
+- **Le bouton du Run** : une action `run/toolbar` « Ouvrir l'IDE lite » (icône `SquareCode`),
+  juste avant Review. Elle ouvre la page par son lien profond `#/ext/ide/topbar/end/<run>`.
+  Sur un Run archivé, le bouton reste visible, grisé, et son infobulle dit
+  « Run archivé : worktree supprimé à l'archivage ».
+- **Pas d'icône dans la barre du haut** : la page est déclarée en `topbar/end` avec une clause
+  `when` jamais vraie (`{"any": []}`) ; on n'y entre que par le lien profond.
+- **La page** : en-tête du shell du core (« IDE lite › nom du Run », branche, Node en cours, ✕ et
+  Échap) ; barre latérale de 300 px (onglet Fichiers) avec l'arbre, la bascule des fichiers
+  ignorés (œil) et « Tout replier » ; onglets d'éditeur (✕, clic milieu, Ctrl+W) ; barre de chemin
+  avec « Copier le chemin » ; CodeMirror 6 en lecture seule, thémé par les tokens du core ; barre
+  d'état (Ln/Col, langage, UTF-8, Lecture seule). Un fichier binaire ou de plus de 1 Mo n'est pas
+  affiché (`EmptyState` avec sa taille).
+- **L'arbre** se charge dossier par dossier. `.git` n'est jamais montré. Les fichiers ignorés
+  (toutes les règles de git, `git check-ignore`) sont masqués ; la bascule les montre en
+  italique, avec un cadenas.
+
+## Routes (`/ext/ide/v1/…`)
+
+| Route | Réponse |
+| --- | --- |
+| `GET /v1/runs/{run}` | `{run, branch}` |
+| `GET /v1/runs/{run}/tree?path=<dossier>&ignored=<bool>` | `{path, ignored, entries: [{name, path, kind: "dir"\|"file", ignored}]}`, dossiers d'abord |
+| `GET /v1/runs/{run}/file?path=<fichier>` | `{path, size, fingerprint: "sha256:<hex>", binary, too_large, ignored, content}` ; `content` est `null` pour un binaire ou plus de 1 Mo |
+
+- **Droits** : chaque route demande au Host `run` × `read` **et** `ide/worktree` × `read`, visant le
+  Run et placées dans son Projet, avant de regarder le disque. Un refus est celui du core (403
+  `operation_refused`), identique quel que soit le chemin demandé : rien ne fuit de l'existence des
+  fichiers. Un Run inconnu (lecture permise) répond 404.
+- **Run archivé** : l'`authorize` de l'extension refuse toute opération `ide/worktree` sur un Run
+  dont le worktree n'est plus sur disque (`Host::run_worktree`, `present: false`), avec la phrase
+  « Run archivé : worktree supprimé à l'archivage ».
+- **Garde des chemins** : un chemin absolu, un `..` ou un composant `.git` est refusé (403
+  `path_refused`) sans toucher au disque ; puis le chemin est canonicalisé et refusé s'il sort du
+  worktree (lien symbolique). Un lien qui sort du worktree n'est pas listé.
+
+La Ressource déclarée au catalogue est `ide/worktree`, verbes `read` et `open_archived`.
+
+### Pourquoi deux boutons pour le Run
+
+La question d'autorisation qu'une action `run/toolbar` pose au core (`POST /authorize`) ne porte
+**aucune cible** : cette location ne transmet pas d'`entity`, seulement `run`. L'extension ne peut
+donc pas savoir, dans son `authorize`, de quel Run il s'agit. D'où deux actions :
+
+- `open` (`when` : `run.status` ≠ `archived`), gardée par `ide/worktree` × `read` ;
+- `open-archived` (`when` : `run.status` = `archived`), gardée par `ide/worktree` ×
+  `open_archived`, que l'`authorize` de l'extension refuse toujours avec la phrase ci-dessus : le
+  core la grise et met la phrase dans l'infobulle.
+
+Si le core transmet un jour l'`entity` du Run à `run/toolbar`, une seule action suffira.
+
+## Dépendance au core (temporaire)
+
+`Host::run_worktree` (API d'extension 0.38, IIP-2) est sur la branche `integration/IIP-1-ide-lite`
+du core (commit `6ba3ef82`), **pas encore dans un tag**. Le `Cargo.toml` racine déclare le core par
+son tag `v2.97.0` et le remplace par une section `[patch]` vers le clone local de cette branche :
+
+```toml
+[patch."https://github.com/Loulen/prompt-driven-orchestrator"]
+pdo-extension-api = { git = "file:///home/ubuntu/pdo/repos/prompt-driven-orchestrator", branch = "integration/IIP-1-ide-lite" }
+pdo-daemon = { git = "file:///home/ubuntu/pdo/repos/prompt-driven-orchestrator", branch = "integration/IIP-1-ide-lite" }
+```
+
+**À remplacer** dès la prochaine release du core : passer le tag de `[workspace.dependencies]` à
+cette release, supprimer la section `[patch]`, puis `cargo update -p pdo-extension-api -p
+pdo-daemon`. Le chemin du `[patch]` est celui de la machine de développement ; ailleurs, le
+changer ou passer par la release.
+
+## Le bundle d'UI
+
+`ui/` (Vite, React 19, CodeMirror 6, `lucide-react`) produit `ide.js` et ses chunks (un par
+langage, chargés à la demande), que `build.rs` embarque et que la crate sert sous `/ext/ide/ui/`.
+React et `@pdo/extension-ui` n'y sont pas : l'import map du core les fournit.
+
+- `pnpm install --frozen-lockfile` dans `ui/` (ou `make ui-install`), puis `cargo build` : le
+  `build.rs` lance `pnpm run build` (`tsc` puis Vite) dans `$OUT_DIR`.
+- Sans Node : `IDE_UI_DIST=<chemin absolu d'un ui/dist déjà construit>`.
+
+Les types de `@pdo/extension-ui` sont copiés du core (`ui/src/pdo-extension-ui.d.ts`) ; sous
+Vitest, `ui/src/test/extensionUi.tsx` en est le double.
+
+## Tests
+
+- `make test` : `cargo test -p pdo-ext-ide` (les routes sur un vrai dépôt git temporaire, avec un
+  Host de test qui joue une extension de droits : Reader, Developer, refus, lecture de l'extension
+  retenue, Run archivé, traversée, liens symboliques, `.git`, ignorés, binaire, plus de 1 Mo) et
+  `vitest` (arbre, onglets, page, modèle, commande).
+- `make lint` : `cargo fmt --check`, `clippy -D warnings`, `tsc`.
+- `make scoped` : les mêmes, limités aux parties changées depuis `BASE`.
+
+## Le daemon de dev
+
+`crates/pdo-ide-dev` compose le core et cette seule extension (`pdo::main_with`), pour jouer les
+Feature Paths sans acogni-driver (sans iam : les droits par Rôle se vérifient par les tests Rust).
+Il n'est pas distribué. Voir [`docs/agents/run-scenario.md`](../../docs/agents/run-scenario.md).

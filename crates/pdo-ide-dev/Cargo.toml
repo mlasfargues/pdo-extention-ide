@@ -1,0 +1,21 @@
+[package]
+# The development daemon of pdo-ide: the PDO core with `pdo-ext-ide` alone,
+# to play the Feature Paths of the IDE lite locally. Never distributed: the
+# product is acogni-driver, which composes the extension itself (ADR-0001).
+name = "pdo-ide-dev"
+description = "Development daemon of pdo-ide: the PDO core composed with pdo-ext-ide"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# Named `pdo` on purpose: the agents of a Run call `pdo complete` from their
+# node session, and their harness hooks call the `pdo` first on their PATH.
+[[bin]]
+name = "pdo"
+path = "src/main.rs"
+
+[dependencies]
+pdo-daemon.workspace = true
+pdo-extension-api.workspace = true
+pdo-ext-ide = { path = "../pdo-ext-ide" }

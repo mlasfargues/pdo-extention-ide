@@ -1,0 +1,39 @@
+[workspace]
+resolver = "2"
+# pdo-ide: the PDO extension « IDE lite » (`pdo-ext-ide`, ADR-0001) and the
+# development daemon that composes it with the core (`pdo-ide-dev`, never
+# distributed). acogni-driver composes the extension later, by git dependency.
+members = ["crates/pdo-ext-ide", "crates/pdo-ide-dev"]
+# `cargo test` / `cargo check` at the root build the extension alone: the
+# development daemon compiles the whole core (and embeds its web UI), build it
+# on purpose (`make dev-daemon`).
+default-members = ["crates/pdo-ext-ide"]
+
+[workspace.package]
+edition = "2021"
+version = "0.1.0"
+license = "MIT"
+publish = false
+
+[workspace.dependencies]
+# --- The PDO core, by git ref (ADR-0081 of the core) -------------------------
+# What semver covers: `pdo-extension-api`, and `pdo::main_with` for the
+# development daemon. Same ref for both.
+pdo-extension-api = { git = "https://github.com/Loulen/prompt-driven-orchestrator", tag = "v2.97.0" }
+pdo-daemon = { git = "https://github.com/Loulen/prompt-driven-orchestrator", tag = "v2.97.0" }
+
+# --- Third party: same majors as the core and acogni-driver -------------------
+serde = { version = "1", features = ["derive"] }
+sha2 = "0.10"
+tokio = { version = "1", features = ["full"] }
+tower = { version = "0.5", features = ["util"] }
+tempfile = "3"
+
+# TEMPORARY (IIP-3): `Host::run_worktree` (extension API 0.38, IIP-2) is on the
+# core's branch `integration/IIP-1-ide-lite` (commit 6ba3ef82), not in a tag
+# yet. Both crates of the core come from the local clone of that branch until
+# the next release of the core: then bump the tag above to it and delete this
+# whole section (crates/pdo-ext-ide/README.md, « Dépendance au core »).
+[patch."https://github.com/Loulen/prompt-driven-orchestrator"]
+pdo-extension-api = { git = "file:///home/ubuntu/pdo/repos/prompt-driven-orchestrator", branch = "integration/IIP-1-ide-lite" }
+pdo-daemon = { git = "file:///home/ubuntu/pdo/repos/prompt-driven-orchestrator", branch = "integration/IIP-1-ide-lite" }
