@@ -5,7 +5,7 @@
 
 mod common;
 
-use common::{client, file, repository, tree, user, Role, PROJECT, RUN};
+use common::{client, file, files, repository, search, tree, user, Role, PROJECT, RUN};
 use pdo_ext_ide::access::ARCHIVED;
 use pdo_ext_ide::Ide;
 use pdo_extension_api::axum::http::StatusCode;
@@ -27,6 +27,10 @@ async fn a_reader_and_a_developer_of_the_projet_read_the_files() {
         let (status, content) = api.get(&file("src/lib.rs")).await;
         assert_eq!(status, StatusCode::OK, "{who}");
         assert_eq!(content["path"], "src/lib.rs");
+        let (status, _) = api.get(&files("lib")).await;
+        assert_eq!(status, StatusCode::OK, "{who}");
+        let (status, _) = api.get(&search("answer", false, false)).await;
+        assert_eq!(status, StatusCode::OK, "{who}");
     }
 
     // Both reads were asked, aimed at the Run, in its Projet.
@@ -63,6 +67,10 @@ async fn whom_may_not_read_the_run_learns_nothing_of_its_files() {
         file("src/lib.rs"),
         file("src/no-such-file.rs"),
         file("../secret"),
+        files("lib"),
+        files(""),
+        search("answer", false, false),
+        search("(", false, true),
         format!("/ext/ide/v1/runs/{RUN}"),
     ] {
         let (status, body) = eve.get(&path).await;
@@ -86,13 +94,19 @@ async fn reading_the_run_is_not_enough_without_the_read_of_the_extension() {
     host.member(&user("guest"), PROJECT, Role::Reader);
     host.withhold_ide_read(&user("guest"));
 
-    let (status, body) = api.as_actor(user("guest")).get(&file("src/lib.rs")).await;
-    assert_eq!(status, StatusCode::FORBIDDEN);
-    assert_eq!(body["error"], "operation_refused");
-    assert_eq!(
-        body["sentence"],
-        "Vous ne pouvez pas ouvrir l'IDE lite de ce Projet."
-    );
+    for path in [
+        file("src/lib.rs"),
+        files("lib"),
+        search("answer", false, false),
+    ] {
+        let (status, body) = api.as_actor(user("guest")).get(&path).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{path}");
+        assert_eq!(body["error"], "operation_refused", "{path}");
+        assert_eq!(
+            body["sentence"], "Vous ne pouvez pas ouvrir l'IDE lite de ce Projet.",
+            "{path}"
+        );
+    }
 }
 
 #[tokio::test]
@@ -105,6 +119,8 @@ async fn an_archived_run_is_refused_with_its_sentence() {
     for path in [
         tree("", false),
         file("src/lib.rs"),
+        files("lib"),
+        search("answer", false, false),
         format!("/ext/ide/v1/runs/{RUN}"),
     ] {
         let (status, body) = api.get(&path).await;

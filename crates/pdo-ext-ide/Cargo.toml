@@ -16,6 +16,9 @@ pdo-extension-api.workspace = true
 serde.workspace = true
 # The Empreinte of a file: the SHA-256 of its bytes.
 sha2.workspace = true
+# The full-text search: a pattern, literal or regular, case aside or not.
+regex-automata.workspace = true
+regex-syntax.workspace = true
 # The disk and git are read off the async threads (`spawn_blocking`).
 tokio = { version = "1", features = ["rt"] }
 

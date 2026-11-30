@@ -11,6 +11,8 @@ const RUN = "20261130-102633-a8868cd";
 
 const WORKTREE = {
   "src/lib.rs": { content: "//! L'extension IDE lite.\npub struct Ide;\n" },
+  "src/path_guard.rs": { content: "// The guard.\n\n\nfn guard() {\n    let needle = 1;\n}\n" },
+  "docs/notes.md": { content: "# Notes\n\nA needle here.\n" },
   "src/main.rs": { content: "fn main() {}\n" },
   "Cargo.toml": { content: "[package]\nname = \"demo\"\n" },
   "assets/logo.png": { binary: true, size: 12 * 1024 },
@@ -129,6 +131,43 @@ describe("the IDE lite of a Run", () => {
     expect(banner).toHaveTextContent("IDE lite indisponible");
     expect(banner).toHaveTextContent("worktree supprimé à l'archivage");
     expect(screen.queryByRole("tree")).toBeNull();
+  });
+
+  it("opens a file by part of its name with Ctrl+P", async () => {
+    const { api } = page();
+    await screen.findByRole("treeitem", { name: /^src$/ });
+    await userEvent.keyboard("{Control>}p{/Control}");
+    const palette = await screen.findByRole("dialog", { name: "Ouvrir un fichier" });
+    await userEvent.type(within(palette).getByRole("combobox"), "guard");
+    await waitFor(() => expect(within(palette).getAllByRole("option")[0]).toHaveTextContent("path_guard.rssrc"));
+    await userEvent.keyboard("{Enter}");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await waitFor(() => expect(editorLines()[0]).toBe("// The guard."));
+    const tabs = within(screen.getByRole("tablist", { name: "Fichiers ouverts" })).getAllByRole("tab");
+    expect(tabs.map((tab) => tab.textContent)).toEqual(["path_guard.rs"]);
+    expect(api.calls).toContain("find guard");
+
+    // Without a query, the file just opened comes first.
+    await userEvent.keyboard("{Control>}p{/Control}");
+    const again = await screen.findByRole("dialog", { name: "Ouvrir un fichier" });
+    expect(within(again).getByText("Récents et modifiés")).toBeInTheDocument();
+    expect(within(again).getAllByRole("option")[0]).toHaveTextContent("path_guard.rs");
+  });
+
+  it("finds a text with Ctrl+Shift+F and opens the second occurrence at its line", async () => {
+    page();
+    await screen.findByRole("treeitem", { name: /^src$/ });
+    await userEvent.keyboard("{Control>}{Shift>}F{/Shift}{/Control}");
+    const field = screen.getByRole("searchbox", { name: "Rechercher dans les fichiers" });
+    await waitFor(() => expect(field).toHaveFocus());
+    expect(screen.getByRole("tab", { name: /Recherche/ })).toHaveAttribute("aria-selected", "true");
+    await userEvent.type(field, "needle");
+    expect(await screen.findByText("2 résultats dans 2 fichiers · fichiers ignorés exclus")).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "src/path_guard.rs, ligne 5" }));
+    await waitFor(() => expect(document.querySelector(".ide-code__target")?.textContent).toBe("    let needle = 1;"));
+    expect(screen.getByLabelText("Barre d'état")).toHaveTextContent("Ln 5, Col 9");
+    expect(screen.getByRole("navigation", { name: "Chemin du fichier" })).toHaveTextContent("src›path_guard.rs");
   });
 });
 

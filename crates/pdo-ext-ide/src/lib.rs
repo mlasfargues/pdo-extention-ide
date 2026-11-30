@@ -6,6 +6,7 @@
 //!
 //! - `path_guard`: every path stays inside the worktree, `.git` never;
 //! - `workspace`: the tree, one folder at a time, and a file's text and Empreinte;
+//! - `search`: a file by its name (Ctrl+P), the lines that hold a text;
 //! - `access`: who reads the files of a Run, and the refusal on an archived one;
 //! - `http`: the routes; `ui`: the bundle and the icon.
 //!
@@ -14,6 +15,7 @@
 pub mod access;
 pub mod http;
 pub mod path_guard;
+pub mod search;
 pub mod ui;
 pub mod workspace;
 

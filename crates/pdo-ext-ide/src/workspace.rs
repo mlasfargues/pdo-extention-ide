@@ -28,7 +28,7 @@ pub const MAX_FILE_BYTES: u64 = 1024 * 1024;
 
 /// How many bytes of a file decide whether it is binary (a NUL byte in them),
 /// as git does.
-const BINARY_PROBE: usize = 8000;
+pub(crate) const BINARY_PROBE: usize = 8000;
 
 /// The kind of an entry of the tree.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -82,6 +82,8 @@ pub struct FileContent {
 pub enum ReadError {
     /// The path is a folder where a file was expected, or the other way round.
     WrongKind(&'static str),
+    /// A query the routes cannot run (too short, an invalid pattern).
+    Invalid(String),
     Io(io::Error),
 }
 
@@ -99,6 +101,8 @@ pub enum WriteError {
     /// A folder where a file was expected, or the other way round; an empty
     /// name; a folder moved into itself.
     WrongKind(&'static str),
+    /// A request the routes cannot run.
+    Invalid(String),
     /// The file changed on disk since it was read: its Empreinte now (`None`:
     /// it is gone).
     Conflict {
@@ -125,6 +129,7 @@ impl From<ReadError> for WriteError {
     fn from(error: ReadError) -> Self {
         match error {
             ReadError::WrongKind(message) => WriteError::WrongKind(message),
+            ReadError::Invalid(message) => WriteError::Invalid(message),
             ReadError::Io(error) => WriteError::Io(error),
         }
     }

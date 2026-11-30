@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 import {
   closeTab,
   closeTabsUnder,
+  dirName,
   formatSize,
+  groupByFile,
   ideLink,
   isUnder,
   joinPath,
@@ -12,8 +14,11 @@ import {
   NO_TABS,
   openTab,
   parentOf,
+  plural,
+  recentAndChanged,
   renameTabs,
   runOfPath,
+  touch,
 } from "./model";
 
 describe("the page's rules", () => {
@@ -74,5 +79,32 @@ describe("the page's rules", () => {
     expect(nameProblem("../out")).toBe("Nom invalide");
     expect(nameProblem("a//b")).toBe("Nom invalide");
     expect(nameProblem(".git")).toBe(".git est réservé");
+  });
+
+  it("keeps the files opened lately, the last first", () => {
+    expect(touch(["a", "b", "c"], "b")).toEqual(["b", "a", "c"]);
+    expect(touch(["a", "b"], "c", 2)).toEqual(["c", "a"]);
+    expect(dirName("src/lib.rs")).toBe("src");
+    expect(dirName("Cargo.toml")).toBe("");
+  });
+
+  it("lists the recent files then the changed ones, each once, for Ctrl+P", () => {
+    const changed = [
+      { path: "b.rs", status: "M" },
+      { path: "c.rs", status: "U" },
+    ];
+    expect(recentAndChanged(["a.rs", "b.rs"], changed, 12)).toEqual([
+      { path: "a.rs", status: null },
+      { path: "b.rs", status: "M" },
+      { path: "c.rs", status: "U" },
+    ]);
+    expect(recentAndChanged(["a.rs", "b.rs"], changed, 2).map((item) => item.path)).toEqual(["a.rs", "b.rs"]);
+  });
+
+  it("groups the search's lines by file and counts in French", () => {
+    const groups = groupByFile([{ path: "a", line: 1 }, { path: "b", line: 2 }, { path: "a", line: 3 }]);
+    expect(groups.map((group) => [group.path, group.matches.length])).toEqual([["a", 2], ["b", 1]]);
+    expect(plural(1, "résultat", "résultats")).toBe("1 résultat");
+    expect(plural(0, "résultat", "résultats")).toBe("0 résultats");
   });
 });

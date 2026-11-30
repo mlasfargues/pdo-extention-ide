@@ -2245,9 +2245,11 @@ dependencies = [
 
 [[package]]
 name = "pdo-ext-ide"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "pdo-extension-api",
+ "regex-automata",
+ "regex-syntax",
  "serde",
  "sha2 0.10.9",
  "tempfile",
@@ -2284,7 +2286,7 @@ dependencies = [
 
 [[package]]
 name = "pdo-ide-dev"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "pdo-daemon",
  "pdo-ext-ide",

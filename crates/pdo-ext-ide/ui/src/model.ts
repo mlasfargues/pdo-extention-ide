@@ -140,6 +140,9 @@ export function parentOf(path: string): string {
   return slash < 0 ? "" : path.slice(0, slash);
 }
 
+/** The folder of a path (`""` at the worktree's root). */
+export const dirName = parentOf;
+
 /** `name` in the folder `parent` (`""`: the worktree). */
 export function joinPath(parent: string, name: string): string {
   return parent ? `${parent}/${name}` : name;
@@ -167,4 +170,38 @@ export function renameTabs(state: TabsState, from: string, to: string): TabsStat
 /** The tabs once `root` is deleted: each tab on it or inside it closed. */
 export function closeTabsUnder(state: TabsState, root: string): TabsState {
   return state.open.filter((path) => isUnder(path, root)).reduce(closeTab, state);
+}
+
+/** The files opened lately, the last first, `path` among them, at most `max`. */
+export function touch(recents: readonly string[], path: string, max = 50): string[] {
+  return [path, ...recents.filter((p) => p !== path)].slice(0, max);
+}
+
+/** What Ctrl+P shows without a query: the files opened lately, then the
+ *  changed ones, each once, with its git state, at most `max`. */
+export function recentAndChanged(
+  recents: readonly string[],
+  changed: readonly { path: string; status: string | null }[],
+  max: number,
+): { path: string; status: string | null }[] {
+  const status = new Map(changed.map((file) => [file.path, file.status]));
+  const items = recents.map((path) => ({ path, status: status.get(path) ?? null }));
+  for (const file of changed) if (!recents.includes(file.path)) items.push(file);
+  return items.slice(0, max);
+}
+
+/** Lines of a full-text search, grouped by file in the order they come. */
+export function groupByFile<T extends { path: string }>(matches: readonly T[]): { path: string; matches: T[] }[] {
+  const groups = new Map<string, T[]>();
+  for (const match of matches) {
+    const group = groups.get(match.path);
+    if (group) group.push(match);
+    else groups.set(match.path, [match]);
+  }
+  return [...groups].map(([path, matches]) => ({ path, matches }));
+}
+
+/** « 1 résultat », « 3 résultats ». */
+export function plural(count: number, one: string, many: string): string {
+  return `${count} ${count === 1 ? one : many}`;
 }

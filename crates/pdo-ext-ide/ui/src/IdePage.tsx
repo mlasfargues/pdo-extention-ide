@@ -3,6 +3,9 @@
 // (« IDE lite › <Run> », the branch, the Node at work) and closes on ✕ or
 // Escape. A 300 px sidebar holds the tree of the worktree; the files open in
 // tabs, coloured by CodeMirror 6, under a path bar and over a status bar.
+// Ctrl+P opens the page's own palette (a file by its name); Ctrl+Shift+F the
+// Recherche panel of the sidebar (IIP-7), whose lines open their file at that
+// line.
 //
 // Edition (IIP-4): a file is edited in place and saved by Ctrl+S or the path
 // bar's button, with the Empreinte it was read with; a file changed on disk
@@ -26,11 +29,22 @@ import {
   LoaderCircle,
   Lock,
   Save,
+  Search,
   SquareCode,
   TriangleAlert,
 } from "lucide-react";
-import { httpApi, isConflict, type Entry, type FileContent, type IdeApi, type NewKind, type RunInfo, type RunSummary } from "./api";
-import CodeView, { type Cursor } from "./CodeView";
+import {
+  httpApi,
+  isConflict,
+  type Entry,
+  type FileContent,
+  type IdeApi,
+  type NewKind,
+  type RunInfo,
+  type RunSummary,
+  type TextMatch,
+} from "./api";
+import CodeView, { type Cursor, type Target } from "./CodeView";
 import EditorTabs from "./EditorTabs";
 import FileTree, { IGNORED_REASON, type CreateRequest, type TreeActions } from "./FileTree";
 import {
@@ -46,9 +60,17 @@ import {
   openTab,
   renameTabs,
   runOfPath,
+  touch,
   type TabsState,
 } from "./model";
+import QuickOpen from "./QuickOpen";
+import SearchPanel, { type SearchOptions, type SearchPanelHandle } from "./SearchPanel";
 import type { PageProps } from "./contract";
+
+type Panel = "files" | "search";
+
+/** Where a file was asked to open: its path and the occurrence. */
+type FileTarget = Target & { path: string };
 
 type Loaded<T> = { state: "loading" } | { state: "ok"; value: T } | { state: "error"; message: string };
 
@@ -116,6 +138,17 @@ export default function IdePage({ context, shell, api = httpApi }: IdePageProps)
   const [deleting, setDeleting] = useState<Entry | null>(null);
   const [treeVersion, setTreeVersion] = useState(0);
   const [createRequest, setCreateRequest] = useState<CreateRequest | null>(null);
+  const [panel, setPanel] = useState<Panel>("files");
+  const [palette, setPalette] = useState(false);
+  const [recents, setRecents] = useState<string[]>([]);
+  const [target, setTarget] = useState<FileTarget | null>(null);
+  const searchPanel = useRef<SearchPanelHandle>(null);
+  const [focusSearch, setFocusSearch] = useState(0);
+  // The Recherche panel mounts the first time it is shown, then keeps its query.
+  const [searchShown, setSearchShown] = useState(false);
+  useEffect(() => {
+    if (panel === "search") setSearchShown(true);
+  }, [panel]);
 
   // The Run: refused, archived or unknown, the page says why and shows nothing.
   useEffect(() => {
@@ -124,6 +157,8 @@ export default function IdePage({ context, shell, api = httpApi }: IdePageProps)
     setFiles(new Map());
     setDrafts(new Map());
     setSummary(null);
+    setRecents([]);
+    setTarget(null);
     if (!run) {
       setInfo({ state: "error", message: "Aucun Run dans le lien de la page." });
       return;
@@ -143,7 +178,8 @@ export default function IdePage({ context, shell, api = httpApi }: IdePageProps)
     };
   }, [api, run]);
 
-  // The shell's header: « IDE lite › <Run> », the branch, the Node at work.
+  // The shell's header: « IDE lite › <Run> », the branch, the Node at work,
+  // and the palette's button.
   useEffect(() => {
     shell.setTitle("IDE lite", SquareCode);
     // The core draws its chevron between two crumbs only, none after the
@@ -162,6 +198,7 @@ export default function IdePage({ context, shell, api = httpApi }: IdePageProps)
             {`Node ${summary.runningNode} en cours`}
           </Chip>
         )}
+        <IconButton icon={Search} size="sm" label="Ouvrir un fichier" kbd="Ctrl+P" onClick={() => setPalette(true)} />
       </span>,
     );
   }, [shell, run, summary, info]);
@@ -171,8 +208,10 @@ export default function IdePage({ context, shell, api = httpApi }: IdePageProps)
   const load = useCallback((path: string, ignored: boolean) => api.tree(run ?? "", path, ignored), [api, run]);
 
   const open = useCallback(
-    (path: string) => {
+    (path: string, at?: Omit<Target, "key">) => {
       setTabs((before) => openTab(before, path));
+      setRecents((before) => touch(before, path));
+      setTarget((before) => (at ? { ...at, path, key: (before?.key ?? 0) + 1 } : before?.path === path ? null : before));
       const known = files.get(path);
       if (!run || (known && known.state !== "error")) return;
       setFiles((before) => withEntry(before, path, { state: "loading" }));
@@ -258,16 +297,42 @@ export default function IdePage({ context, shell, api = httpApi }: IdePageProps)
   // saved asks before the shell closes the page (it listens on `window`, after
   // `document`: a prevented Escape leaves the page open).
   const dialogOpen = conflict !== null || closing !== null || leaving || deleting !== null;
+  const find = useCallback((query: string) => api.find(run ?? "", query), [api, run]);
+  const search = useCallback((query: string, options: SearchOptions) => api.search(run ?? "", query, options), [api, run]);
+  const openMatch = useCallback(
+    (match: TextMatch) => open(match.path, { line: match.line, column: match.column, length: match.length }),
+    [open],
+  );
+
+  // Ctrl+Shift+F: the field of the Recherche panel, once it is shown.
+  useEffect(() => {
+    if (focusSearch > 0) searchPanel.current?.focus();
+  }, [focusSearch]);
+
+  // Ctrl+S saves the tab on screen; Ctrl+W closes it; Ctrl+P opens the
+  // palette, Ctrl+Shift+F the Recherche panel. Escape with files not saved
+  // asks before the shell closes the page (it listens on `window`, after
+  // `document`: a prevented Escape leaves the page open).
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      const chord = (event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey;
-      if (chord && event.key.toLowerCase() === "s") {
+      const command = (event.ctrlKey || event.metaKey) && !event.altKey;
+      const key = event.key.toLowerCase();
+      if (command && !event.shiftKey && key === "s") {
         event.preventDefault();
         if (tabs.active && !dialogOpen) void save(tabs.active);
-      } else if (chord && event.key.toLowerCase() === "w") {
+      } else if (command && !event.shiftKey && key === "w") {
         if (!tabs.active) return;
         event.preventDefault();
         if (!dialogOpen) close(tabs.active);
+      } else if (command && !event.shiftKey && key === "p") {
+        event.preventDefault();
+        if (!dialogOpen) setPalette(true);
+      } else if (command && event.shiftKey && key === "f") {
+        event.preventDefault();
+        if (dialogOpen) return;
+        setPalette(false);
+        setPanel("search");
+        setFocusSearch((count) => count + 1);
       } else if (event.key === "Escape" && !dialogOpen && !event.defaultPrevented && dirty.size > 0) {
         event.preventDefault();
         setLeaving(true);
@@ -319,6 +384,8 @@ export default function IdePage({ context, shell, api = httpApi }: IdePageProps)
         );
         setDrafts((before) => moveKeys(before, from, renamed.path));
         setDocKeys((before) => moveKeys(before, from, renamed.path));
+        setRecents((before) => before.map((path) => movedPath(path, from, renamed.path)));
+        setTarget((before) => (before ? { ...before, path: movedPath(before.path, from, renamed.path) } : before));
         setTreeVersion((version) => version + 1);
       },
       remove: (entry: Entry) => setDeleting(entry),
@@ -334,6 +401,7 @@ export default function IdePage({ context, shell, api = httpApi }: IdePageProps)
     setTabs((before) => closeTabsUnder(before, entry.path));
     setFiles((before) => dropKeys(before, entry.path));
     setDrafts((before) => dropKeys(before, entry.path));
+    setRecents((before) => before.filter((path) => !isUnder(path, entry.path)));
     setTreeVersion((version) => version + 1);
     toast(`${entry.name} supprimé`, "success");
   };
@@ -354,53 +422,68 @@ export default function IdePage({ context, shell, api = httpApi }: IdePageProps)
     <div className="ide-page">
       <aside className="ide-side">
         <div className="ide-side__tabs">
-          <Tabs items={[{ value: "files", label: "Fichiers", icon: Folder }]} value="files" onChange={() => undefined} label="Panneaux de l'IDE lite" />
-        </div>
-        <div className="ide-side__head d-bar">
-          <span className="d-caps">Worktree</span>
-          <span className="ide-side__actions">
-            <IconButton
-              icon={FilePlus}
-              size="sm"
-              label="Nouveau fichier"
-              description="À la racine du worktree"
-              disabledReason={writeRefusal ?? undefined}
-              onClick={() => setCreateRequest((before) => ({ parent: "", kind: "file", key: (before?.key ?? 0) + 1 }))}
-            />
-            <IconButton
-              icon={FolderPlus}
-              size="sm"
-              label="Nouveau dossier"
-              description="À la racine du worktree"
-              disabledReason={writeRefusal ?? undefined}
-              onClick={() => setCreateRequest((before) => ({ parent: "", kind: "dir", key: (before?.key ?? 0) + 1 }))}
-            />
-            <IconButton
-              icon={showIgnored ? Eye : EyeOff}
-              size="sm"
-              label={showIgnored ? "Masquer les fichiers ignorés" : "Afficher les fichiers ignorés"}
-              description="En lecture seule ; .git n'est jamais montré"
-              pressed={showIgnored}
-              onClick={() => setShowIgnored((shown) => !shown)}
-            />
-            <IconButton icon={ListCollapse} size="sm" label="Tout replier" onClick={() => setCollapseKey((key) => key + 1)} />
-          </span>
-        </div>
-        {info.state === "ok" ? (
-          <FileTree
-            load={load}
-            showIgnored={showIgnored}
-            activePath={active}
-            onOpen={(entry: Entry) => open(entry.path)}
-            collapseKey={collapseKey}
-            version={treeVersion}
-            dirty={dirty}
-            actions={treeActions}
-            createRequest={createRequest}
+          <Tabs
+            items={[
+              { value: "files", label: "Fichiers", icon: Folder },
+              { value: "search", label: "Recherche", icon: Search, kbd: "Ctrl+Shift+F" },
+            ]}
+            value={panel}
+            onChange={setPanel}
+            label="Panneaux de l'IDE lite"
           />
-        ) : (
-          <div className="ide-tree__note d-meta">Chargement…</div>
+        </div>
+        {(searchShown || panel === "search") && (
+          <div className="ide-side__panel" hidden={panel !== "search"}>
+            <SearchPanel ref={searchPanel} search={search} onOpen={openMatch} />
+          </div>
         )}
+        <div className="ide-side__panel" hidden={panel !== "files"}>
+          <div className="ide-side__head d-bar">
+            <span className="d-caps">Worktree</span>
+            <span className="ide-side__actions">
+              <IconButton
+                icon={FilePlus}
+                size="sm"
+                label="Nouveau fichier"
+                description="À la racine du worktree"
+                disabledReason={writeRefusal ?? undefined}
+                onClick={() => setCreateRequest((before) => ({ parent: "", kind: "file", key: (before?.key ?? 0) + 1 }))}
+              />
+              <IconButton
+                icon={FolderPlus}
+                size="sm"
+                label="Nouveau dossier"
+                description="À la racine du worktree"
+                disabledReason={writeRefusal ?? undefined}
+                onClick={() => setCreateRequest((before) => ({ parent: "", kind: "dir", key: (before?.key ?? 0) + 1 }))}
+              />
+              <IconButton
+                icon={showIgnored ? Eye : EyeOff}
+                size="sm"
+                label={showIgnored ? "Masquer les fichiers ignorés" : "Afficher les fichiers ignorés"}
+                description="En lecture seule ; .git n'est jamais montré"
+                pressed={showIgnored}
+                onClick={() => setShowIgnored((shown) => !shown)}
+              />
+              <IconButton icon={ListCollapse} size="sm" label="Tout replier" onClick={() => setCollapseKey((key) => key + 1)} />
+            </span>
+          </div>
+          {info.state === "ok" ? (
+            <FileTree
+              load={load}
+              showIgnored={showIgnored}
+              activePath={active}
+              onOpen={(entry: Entry) => open(entry.path)}
+              collapseKey={collapseKey}
+              version={treeVersion}
+              dirty={dirty}
+              actions={treeActions}
+              createRequest={createRequest}
+            />
+          ) : (
+            <div className="ide-tree__note d-meta">Chargement…</div>
+          )}
+        </div>
       </aside>
       <section className="ide-main">
         <EditorTabs tabs={editorTabs} active={active} onSelect={(path) => setTabs((before) => ({ ...before, active: path }))} onClose={close} />
@@ -433,6 +516,7 @@ export default function IdePage({ context, shell, api = httpApi }: IdePageProps)
                 readOnly={notEditable(file, writeRefusal) !== null}
                 onChange={(text) => setDrafts((before) => withEntry(before, active, text))}
                 onCursor={setCursor}
+                target={target?.path === active ? target : null}
               />
             </div>
             <StatusBar path={active} file={file} cursor={cursor} dirty={dirty.has(active)} writeRefusal={writeRefusal} />
@@ -510,6 +594,7 @@ export default function IdePage({ context, shell, api = httpApi }: IdePageProps)
           onClose={() => setDeleting(null)}
         />
       )}
+      {palette && <QuickOpen find={find} recents={recents} onOpen={(path) => open(path)} onClose={() => setPalette(false)} />}
     </div>
   );
 }
@@ -615,6 +700,7 @@ function Editor({
   readOnly,
   onChange,
   onCursor,
+  target,
 }: {
   path: string;
   file: Loaded<FileContent> | undefined;
@@ -624,6 +710,7 @@ function Editor({
   readOnly: boolean;
   onChange: (text: string) => void;
   onCursor: (cursor: Cursor) => void;
+  target: Target | null;
 }) {
   if (!file || file.state === "loading") {
     return (
@@ -665,6 +752,7 @@ function Editor({
       readOnly={readOnly}
       onChange={onChange}
       onCursor={onCursor}
+      target={target}
     />
   );
 }

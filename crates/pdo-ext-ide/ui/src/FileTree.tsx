@@ -77,7 +77,7 @@ const ROW_PAD = 8;
 const INDENT = 12;
 const NO_DIRTY: ReadonlySet<string> = new Set();
 
-function FileIcon({ path }: { path: string }) {
+export function FileIcon({ path }: { path: string }) {
   const language = languageOf(path).id;
   if (language === "markdown" || language === "text") return <FileText size={14} aria-hidden="true" />;
   if (language === "json" || language === "yaml" || language === "toml") return <File size={14} aria-hidden="true" />;

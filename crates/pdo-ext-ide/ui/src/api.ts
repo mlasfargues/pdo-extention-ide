@@ -52,6 +52,50 @@ export interface RunSummary {
   runningNode: string | null;
 }
 
+/** A file found by its name (Ctrl+P). */
+export interface FoundFile {
+  path: string;
+  /** Its git state, one letter (`M`, `A`, `D`, `R`, `U` untracked), `null` unchanged. */
+  status: string | null;
+}
+
+/** The files of a name search, the best first; the changed ones without a query. */
+export interface NameResults {
+  query: string;
+  files: FoundFile[];
+  /** More files matched than `limit`. */
+  truncated: boolean;
+  limit: number;
+}
+
+/** A piece of a matching line: an occurrence (`hit`) or the text around. */
+export interface Fragment {
+  text: string;
+  hit: boolean;
+}
+
+/** A line that holds the text searched. */
+export interface TextMatch {
+  path: string;
+  /** 1-based. */
+  line: number;
+  /** Of the first occurrence, 1-based, in UTF-16 code units. */
+  column: number;
+  length: number;
+  fragments: Fragment[];
+}
+
+/** The lines of a full-text search, file by file. */
+export interface TextResults {
+  query: string;
+  case_sensitive: boolean;
+  regex: boolean;
+  matches: TextMatch[];
+  /** More lines matched than `limit`. */
+  truncated: boolean;
+  limit: number;
+}
+
 /** A refusal or an error of a route: `sentence` is what a person reads. */
 export class ApiError extends Error {
   readonly status: number;
@@ -81,6 +125,10 @@ export interface IdeApi {
   create(run: string, path: string, kind: NewKind): Promise<Entry>;
   rename(run: string, from: string, to: string): Promise<Entry>;
   remove(run: string, path: string): Promise<void>;
+  /** The files whose path matches `query` (approximate); the changed ones when empty. */
+  find(run: string, query: string): Promise<NameResults>;
+  /** The lines that hold `query`, the Fichiers ignorés, binaries and files over 1 Mo aside. */
+  search(run: string, query: string, options: { caseSensitive: boolean; regex: boolean }): Promise<TextResults>;
 }
 
 const base = (run: string) => `/ext/ide/v1/runs/${encodeURIComponent(run)}`;
@@ -123,6 +171,11 @@ export const httpApi: IdeApi = {
   remove: async (run, path) => {
     await json<unknown>(`${base(run)}/entries?path=${encodeURIComponent(path)}`, "DELETE");
   },
+  find: (run, query) => json<NameResults>(`${base(run)}/files?q=${encodeURIComponent(query)}`),
+  search: (run, query, { caseSensitive, regex }) =>
+    json<TextResults>(
+      `${base(run)}/search?q=${encodeURIComponent(query)}${caseSensitive ? "&case=true" : ""}${regex ? "&regex=true" : ""}`,
+    ),
   summary: async (run) => {
     const state = await json<CoreRun>(`/runs/${encodeURIComponent(run)}`);
     const running = Object.entries(state.nodes ?? {}).find(([, node]) => node.status === "running")?.[0] ?? null;

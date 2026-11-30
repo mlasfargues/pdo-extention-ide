@@ -12,7 +12,11 @@
 //! - `POST /v1/runs/{run}/entries` `{path, kind: "file"|"dir"}`: a creation
 //!   (201, the [`Entry`](crate::workspace::Entry));
 //! - `POST /v1/runs/{run}/entries/rename` `{from, to}`: the entry renamed;
-//! - `DELETE /v1/runs/{run}/entries?path=<path>`: a deletion (204).
+//! - `DELETE /v1/runs/{run}/entries?path=<path>`: a deletion (204);
+//! - `GET /v1/runs/{run}/files?q=<name>`: the files found by name (Ctrl+P), a
+//!   [`NameResults`](crate::search::NameResults);
+//! - `GET /v1/runs/{run}/search?q=<text>&case=<bool>&regex=<bool>`: the lines
+//!   that hold a text, a [`TextResults`](crate::search::TextResults).
 //!
 //! Every write asks the one decision point [`access::decide_write`] first.
 //!
@@ -37,6 +41,7 @@ use serde::Deserialize;
 
 use crate::access::{self, Refused};
 use crate::path_guard::{PathError, SafePath, Worktree};
+use crate::search;
 use crate::ui;
 use crate::workspace::{self, NewKind, ReadError, Save, WriteError};
 
@@ -59,6 +64,8 @@ pub fn router(host: Arc<dyn Host>) -> Router {
         .route("/v1/runs/{run}/file", get(file).put(save))
         .route("/v1/runs/{run}/entries", post(create).delete(delete))
         .route("/v1/runs/{run}/entries/rename", post(rename))
+        .route("/v1/runs/{run}/files", get(files))
+        .route("/v1/runs/{run}/search", get(search))
         .with_state(Arc::new(Api { host }))
 }
 
@@ -86,6 +93,7 @@ impl From<WriteError> for ApiError {
         match error {
             WriteError::Path(error) => ApiError::Path(error),
             WriteError::WrongKind(message) => ApiError::Invalid(message.to_string()),
+            WriteError::Invalid(message) => ApiError::Invalid(message),
             WriteError::Conflict { fingerprint } => ApiError::Conflict(fingerprint),
             WriteError::NotEditable(message) => ApiError::NotEditable(message.to_string()),
             WriteError::Io(error) if error.kind() == std::io::ErrorKind::NotFound => {
@@ -121,6 +129,7 @@ impl From<ReadError> for ApiError {
     fn from(error: ReadError) -> Self {
         match error {
             ReadError::WrongKind(message) => ApiError::Invalid(message.to_string()),
+            ReadError::Invalid(message) => ApiError::Invalid(message),
             ReadError::Io(error) if error.kind() == std::io::ErrorKind::NotFound => {
                 ApiError::Path(PathError::NotFound)
             }
@@ -380,4 +389,50 @@ async fn delete(
     })
     .await?;
     Ok(StatusCode::NO_CONTENT.into_response())
+}
+
+#[derive(Debug, Deserialize)]
+struct FilesQuery {
+    #[serde(default)]
+    q: String,
+}
+
+/// `GET /v1/runs/{run}/files`: the files whose path matches `q`, the best
+/// first; the changed ones without `q`.
+async fn files(
+    State(api): State<Arc<Api>>,
+    caller: Caller,
+    Path(run): Path<String>,
+    query: Result<Query<FilesQuery>, QueryRejection>,
+) -> Answer {
+    let Query(query) = query?;
+    let found = guarded(&api, caller, &run, String::new(), move |worktree, _| {
+        search::by_name(worktree, &query.q)
+    })
+    .await?;
+    Ok(Json(found).into_response())
+}
+
+#[derive(Debug, Deserialize)]
+struct SearchQuery {
+    q: String,
+    #[serde(default)]
+    case: bool,
+    #[serde(default)]
+    regex: bool,
+}
+
+/// `GET /v1/runs/{run}/search`: the lines that hold `q`.
+async fn search(
+    State(api): State<Arc<Api>>,
+    caller: Caller,
+    Path(run): Path<String>,
+    query: Result<Query<SearchQuery>, QueryRejection>,
+) -> Answer {
+    let Query(query) = query?;
+    let found = guarded(&api, caller, &run, String::new(), move |worktree, _| {
+        search::by_text(worktree, &query.q, query.case, query.regex)
+    })
+    .await?;
+    Ok(Json(found).into_response())
 }
