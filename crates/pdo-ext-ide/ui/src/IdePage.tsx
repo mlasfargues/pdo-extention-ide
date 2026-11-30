@@ -14,6 +14,11 @@
 // the writes (`writable: false`), the page is read-only: a « Lecture seule »
 // banner, the gestures greyed with the refusal's sentence. A binary file, one
 // over 1 Mo and a Fichier ignoré are never editable.
+//
+// Git (IIP-6): the tree marks the changed files (`M`, `A`, `D`, `U`); the
+// Commit panel of the sidebar commits the checked files alone (ADR-0002). The
+// git state is read again after a save, a gesture of the tree, a commit, and
+// every few seconds while the page is visible (the Écritures d'agent).
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Banner, Button, Chip, ConfirmDialog, copyToClipboard, EmptyState, IconButton, Kbd, Modal, Tabs, toast } from "@pdo/extension-ui";
 import {
@@ -25,6 +30,7 @@ import {
   Folder,
   FolderPlus,
   GitBranch,
+  GitCommitHorizontal,
   ListCollapse,
   LoaderCircle,
   Lock,
@@ -36,8 +42,10 @@ import {
 import {
   httpApi,
   isConflict,
+  type Committed,
   type Entry,
   type FileContent,
+  type FileStatus,
   type IdeApi,
   type NewKind,
   type RunInfo,
@@ -45,6 +53,7 @@ import {
   type TextMatch,
 } from "./api";
 import CodeView, { type Cursor, type Target } from "./CodeView";
+import CommitPanel from "./CommitPanel";
 import EditorTabs from "./EditorTabs";
 import FileTree, { IGNORED_REASON, type CreateRequest, type TreeActions } from "./FileTree";
 import {
@@ -67,7 +76,10 @@ import QuickOpen from "./QuickOpen";
 import SearchPanel, { type SearchOptions, type SearchPanelHandle } from "./SearchPanel";
 import type { PageProps } from "./contract";
 
-type Panel = "files" | "search";
+type Panel = "files" | "search" | "commit";
+
+/** How often the git state is read again while the page is visible, in ms. */
+export const STATUS_POLL_MS = 5000;
 
 /** Where a file was asked to open: its path and the occurrence. */
 type FileTarget = Target & { path: string };
@@ -146,9 +158,13 @@ export default function IdePage({ context, shell, api = httpApi }: IdePageProps)
   const [focusSearch, setFocusSearch] = useState(0);
   // The Recherche panel mounts the first time it is shown, then keeps its query.
   const [searchShown, setSearchShown] = useState(false);
+  // So does the Commit panel, which keeps its checked files and its message.
+  const [commitShown, setCommitShown] = useState(false);
   useEffect(() => {
     if (panel === "search") setSearchShown(true);
+    if (panel === "commit") setCommitShown(true);
   }, [panel]);
+  const [changes, setChanges] = useState<readonly FileStatus[]>([]);
 
   // The Run: refused, archived or unknown, the page says why and shows nothing.
   useEffect(() => {
@@ -159,6 +175,7 @@ export default function IdePage({ context, shell, api = httpApi }: IdePageProps)
     setSummary(null);
     setRecents([]);
     setTarget(null);
+    setChanges([]);
     if (!run) {
       setInfo({ state: "error", message: "Aucun Run dans le lien de la page." });
       return;
@@ -206,6 +223,29 @@ export default function IdePage({ context, shell, api = httpApi }: IdePageProps)
   useEffect(() => () => shell.setActions(null), [shell]);
 
   const load = useCallback((path: string, ignored: boolean) => api.tree(run ?? "", path, ignored), [api, run]);
+
+  // The git state: once the Run is open, after each write, and every few
+  // seconds while the page is visible; one read at a time, the last wins.
+  const ready = info.state === "ok";
+  const statusAsked = useRef(0);
+  const refreshStatus = useCallback(() => {
+    if (!run || !ready) return;
+    const asked = ++statusAsked.current;
+    api.status(run).then(
+      (status) => {
+        if (asked === statusAsked.current) setChanges(status.files);
+      },
+      () => undefined,
+    );
+  }, [api, run, ready]);
+  useEffect(() => {
+    refreshStatus();
+    const timer = window.setInterval(() => {
+      if (document.visibilityState !== "hidden") refreshStatus();
+    }, STATUS_POLL_MS);
+    return () => window.clearInterval(timer);
+  }, [refreshStatus]);
+  const statuses = useMemo(() => new Map(changes.map((file) => [file.path, file.status])), [changes]);
 
   const open = useCallback(
     (path: string, at?: Omit<Target, "key">) => {
@@ -275,6 +315,7 @@ export default function IdePage({ context, shell, api = httpApi }: IdePageProps)
         // What was typed during the save stays a draft.
         setDrafts((before) => (before.get(path) === draft ? withEntry(before, path, undefined) : before));
         setConflict(null);
+        refreshStatus();
       } catch (error) {
         if (isConflict(error)) {
           const fingerprint = error.body?.fingerprint;
@@ -290,7 +331,7 @@ export default function IdePage({ context, shell, api = httpApi }: IdePageProps)
         });
       }
     },
-    [api, run, files, drafts, saving, writeRefusal],
+    [api, run, files, drafts, saving, writeRefusal, refreshStatus],
   );
 
   // Ctrl+S saves the tab on screen; Ctrl+W closes it; Escape with files not
@@ -368,6 +409,7 @@ export default function IdePage({ context, shell, api = httpApi }: IdePageProps)
       create: async (parent: string, name: string, kind: NewKind) => {
         const entry = await api.create(run ?? "", joinPath(parent, name), kind);
         setTreeVersion((version) => version + 1);
+        refreshStatus();
         if (entry.kind === "file") openRef.current(entry.path);
       },
       rename: async (entry: Entry, to: string) => {
@@ -387,14 +429,24 @@ export default function IdePage({ context, shell, api = httpApi }: IdePageProps)
         setRecents((before) => before.map((path) => movedPath(path, from, renamed.path)));
         setTarget((before) => (before ? { ...before, path: movedPath(before.path, from, renamed.path) } : before));
         setTreeVersion((version) => version + 1);
+        refreshStatus();
       },
       remove: (entry: Entry) => setDeleting(entry),
       copyPath: (entry: Entry) => {
         void copyToClipboard(entry.path).then((copied) => toast(copied ? "Chemin copié" : "Copie impossible", copied ? "success" : "error"));
       },
     }),
-    [api, run, writeRefusal],
+    [api, run, writeRefusal, refreshStatus],
   );
+
+  const commit = useCallback((paths: string[], text: string) => api.commit(run ?? "", paths, text), [api, run]);
+  const saveAll = useCallback(
+    async (paths: string[]) => {
+      for (const path of paths) await save(path);
+    },
+    [save],
+  );
+  const onCommitted = useCallback((_committed: Committed) => refreshStatus(), [refreshStatus]);
 
   const confirmDelete = async (entry: Entry) => {
     await api.remove(run ?? "", entry.path);
@@ -403,6 +455,7 @@ export default function IdePage({ context, shell, api = httpApi }: IdePageProps)
     setDrafts((before) => dropKeys(before, entry.path));
     setRecents((before) => before.filter((path) => !isUnder(path, entry.path)));
     setTreeVersion((version) => version + 1);
+    refreshStatus();
     toast(`${entry.name} supprimé`, "success");
   };
 
@@ -426,6 +479,7 @@ export default function IdePage({ context, shell, api = httpApi }: IdePageProps)
             items={[
               { value: "files", label: "Fichiers", icon: Folder },
               { value: "search", label: "Recherche", icon: Search, kbd: "Ctrl+Shift+F" },
+              { value: "commit", label: "Commit", icon: GitCommitHorizontal, count: changes.length },
             ]}
             value={panel}
             onChange={setPanel}
@@ -435,6 +489,21 @@ export default function IdePage({ context, shell, api = httpApi }: IdePageProps)
         {(searchShown || panel === "search") && (
           <div className="ide-side__panel" hidden={panel !== "search"}>
             <SearchPanel ref={searchPanel} search={search} onOpen={openMatch} />
+          </div>
+        )}
+        {info.state === "ok" && (commitShown || panel === "commit") && (
+          <div className="ide-side__panel" hidden={panel !== "commit"}>
+            <CommitPanel
+              files={changes}
+              dirty={dirty}
+              readOnlyReason={writeRefusal}
+              author={info.value.author ?? null}
+              branch={info.value.branch}
+              onOpen={(path) => open(path)}
+              onSaveAll={saveAll}
+              commit={commit}
+              onCommitted={onCommitted}
+            />
           </div>
         )}
         <div className="ide-side__panel" hidden={panel !== "files"}>
@@ -477,6 +546,7 @@ export default function IdePage({ context, shell, api = httpApi }: IdePageProps)
               collapseKey={collapseKey}
               version={treeVersion}
               dirty={dirty}
+              statuses={statuses}
               actions={treeActions}
               createRequest={createRequest}
             />

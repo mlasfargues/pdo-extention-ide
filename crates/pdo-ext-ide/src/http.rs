@@ -2,8 +2,9 @@
 //! `/ext/ide/v1/…`, the UI bundle and its icon. Every route of a Run takes its
 //! id in the path and paths relative to its worktree.
 //!
-//! - `GET /v1/runs/{run}`: `{run, branch, writable, read_only_reason}`, the
-//!   write decided as the write routes decide it;
+//! - `GET /v1/runs/{run}`: `{run, branch, writable, read_only_reason,
+//!   author}`, the write decided as the write routes decide it, `author` the
+//!   `{name, email}` a Commit IDE of the caller is signed with;
 //! - `GET /v1/runs/{run}/tree?path=<dir>&ignored=<bool>`: the entries of one
 //!   folder (the worktree itself without `path`), a [`Listing`](crate::workspace::Listing);
 //! - `GET /v1/runs/{run}/file?path=<file>`: a [`FileContent`](crate::workspace::FileContent);
@@ -16,14 +17,20 @@
 //! - `GET /v1/runs/{run}/files?q=<name>`: the files found by name (Ctrl+P), a
 //!   [`NameResults`](crate::search::NameResults);
 //! - `GET /v1/runs/{run}/search?q=<text>&case=<bool>&regex=<bool>`: the lines
-//!   that hold a text, a [`TextResults`](crate::search::TextResults).
+//!   that hold a text, a [`TextResults`](crate::search::TextResults);
+//! - `GET /v1/runs/{run}/status`: the changed files and their marker, a
+//!   [`Status`](crate::git::Status);
+//! - `POST /v1/runs/{run}/commit` `{paths, message}`: a Commit IDE of the
+//!   checked paths alone (ADR-0002), a [`Committed`](crate::git::Committed).
 //!
 //! Every write asks the one decision point [`access::decide_write`] first.
 //!
 //! Errors: `{"error": <slug>, "message"}` with `invalid` (400), `path_refused`
 //! (403: out of the worktree, `.git`), `not_found` (404), `exists` (409),
 //! `conflict` (409, with the Empreinte on disk now, `null` when the file is
-//! gone), `not_editable` (422: binary, over 1 Mo, ignored), `internal` (500);
+//! gone), `locked` (409: git busy, an agent writes in the repository; nothing
+//! was committed, try again), `not_editable` (422: binary, over 1 Mo,
+//! ignored), `internal` (500);
 //! a refusal of the Host is the core's, 403 `{"error": "operation_refused",
 //! "message", "reason", "sentence"}`, before anything is read.
 
@@ -40,6 +47,7 @@ use pdo_extension_api::{Actor, Host};
 use serde::Deserialize;
 
 use crate::access::{self, Refused};
+use crate::git::{self, CommitError};
 use crate::path_guard::{PathError, SafePath, Worktree};
 use crate::search;
 use crate::ui;
@@ -66,6 +74,8 @@ pub fn router(host: Arc<dyn Host>) -> Router {
         .route("/v1/runs/{run}/entries/rename", post(rename))
         .route("/v1/runs/{run}/files", get(files))
         .route("/v1/runs/{run}/search", get(search))
+        .route("/v1/runs/{run}/status", get(status))
+        .route("/v1/runs/{run}/commit", post(commit))
         .with_state(Arc::new(Api { host }))
 }
 
@@ -85,7 +95,19 @@ pub enum ApiError {
     Invalid(String),
     Conflict(Option<String>),
     NotEditable(String),
+    Locked(String),
     Internal(String),
+}
+
+impl From<CommitError> for ApiError {
+    fn from(error: CommitError) -> Self {
+        match error {
+            CommitError::Invalid(message) => ApiError::Invalid(message),
+            CommitError::Path(error) => ApiError::Path(error),
+            CommitError::Locked(message) => ApiError::Locked(message),
+            CommitError::Git(message) => ApiError::Internal(message),
+        }
+    }
 }
 
 impl From<WriteError> for ApiError {
@@ -190,6 +212,7 @@ impl IntoResponse for ApiError {
             ApiError::NotEditable(message) => {
                 error(StatusCode::UNPROCESSABLE_ENTITY, "not_editable", message)
             }
+            ApiError::Locked(message) => error(StatusCode::CONFLICT, "locked", message),
             ApiError::Internal(message) => {
                 error(StatusCode::INTERNAL_SERVER_ERROR, "internal", message)
             }
@@ -246,13 +269,28 @@ async fn run(State(api): State<Arc<Api>>, caller: Caller, Path(run): Path<String
     let actor = actor(caller);
     let worktree = access::open_for_read(api.host.as_ref(), &actor, &run)?;
     let write = access::decide_write(api.host.as_ref(), &actor, &run);
+    let author = author(&api, actor, worktree.path.clone()).await?;
     Ok(Json(json!({
         "run": run,
         "branch": worktree.branch,
         "writable": write.is_ok(),
         "read_only_reason": write.err().map(|denied| denied.sentence().to_string()),
+        "author": author,
     }))
     .into_response())
+}
+
+/// Who a Commit IDE of `actor` is signed by (the daemon's git identity is
+/// read off the async threads).
+async fn author(
+    api: &Api,
+    actor: Actor,
+    root: std::path::PathBuf,
+) -> Result<git::Author, ApiError> {
+    let daemon = tokio::task::spawn_blocking(move || git::daemon_identity(&root))
+        .await
+        .map_err(|e| ApiError::Internal(e.to_string()))?;
+    Ok(access::author_of(api.host.as_ref(), &actor, daemon))
 }
 
 #[derive(Debug, Deserialize)]
@@ -435,4 +473,44 @@ async fn search(
     })
     .await?;
     Ok(Json(found).into_response())
+}
+
+/// `GET /v1/runs/{run}/status`: the changed files and their marker.
+async fn status(State(api): State<Arc<Api>>, caller: Caller, Path(run): Path<String>) -> Answer {
+    let found = guarded(&api, caller, &run, String::new(), |worktree, _| {
+        Ok(git::status(worktree.root()))
+    })
+    .await?;
+    Ok(Json(found).into_response())
+}
+
+#[derive(Debug, Deserialize)]
+struct CommitBody {
+    /// The checked paths: nothing else enters the commit.
+    paths: Vec<String>,
+    message: String,
+}
+
+/// `POST /v1/runs/{run}/commit`: a Commit IDE of the checked paths alone,
+/// signed by the caller; a write, asked to the one decision point.
+async fn commit(
+    State(api): State<Arc<Api>>,
+    caller: Caller,
+    Path(run): Path<String>,
+    body: Result<Json<CommitBody>, JsonRejection>,
+) -> Answer {
+    let Json(body) = body?;
+    let actor = actor(caller);
+    let worktree = access::open_for_write(api.host.as_ref(), &actor, &run)?;
+    let author = author(&api, actor, worktree.path.clone()).await?;
+    let committed = tokio::task::spawn_blocking(move || {
+        let worktree = Worktree::open(&worktree.path).map_err(|_| PathError::NotFound)?;
+        // One write of the IDE at a time: no save between the paths read and
+        // the commit made.
+        let _one_at_a_time = workspace::writing();
+        Ok::<_, ApiError>(git::commit(&worktree, &body.paths, &body.message, &author)?)
+    })
+    .await
+    .map_err(|e| ApiError::Internal(e.to_string()))??;
+    Ok((StatusCode::CREATED, Json(committed)).into_response())
 }

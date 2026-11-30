@@ -11,7 +11,7 @@ import { EmptyState, Kbd } from "@pdo/extension-ui";
 import { LoaderCircle, Search, SearchX } from "lucide-react";
 import type { FoundFile, NameResults } from "./api";
 import { FileIcon } from "./FileTree";
-import { baseName, dirName, recentAndChanged } from "./model";
+import { baseName, dirName, recentAndChanged, STATUS_LABEL } from "./model";
 
 /** How many files the palette lists. */
 export const PALETTE_ROWS = 12;
@@ -29,15 +29,6 @@ export interface QuickOpenProps {
 }
 
 type Found = { state: "loading" } | { state: "ok"; results: NameResults } | { state: "error"; message: string };
-
-const STATUS_LABEL: Record<string, string> = {
-  M: "Modifié",
-  A: "Ajouté",
-  D: "Supprimé",
-  R: "Renommé",
-  C: "Copié",
-  U: "Non suivi",
-};
 
 export default function QuickOpen({ find, recents, onOpen, onClose }: QuickOpenProps) {
   const [query, setQuery] = useState("");

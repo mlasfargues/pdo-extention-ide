@@ -230,8 +230,11 @@ async fn the_run_says_its_branch_and_the_bundle_is_served() {
     let (api, host) = client(folder.path());
     host.run(RUN, &repo, true, Some(PROJECT));
 
-    let (status, run) = api.get(&format!("/ext/ide/v1/runs/{RUN}")).await;
+    let (status, mut run) = api.get(&format!("/ext/ide/v1/runs/{RUN}")).await;
     assert_eq!(status, StatusCode::OK);
+    // Who a Commit IDE is signed by: see tests/commit.rs.
+    let author = run.as_object_mut().unwrap().remove("author").unwrap();
+    assert!(author["name"].is_string() && author["email"].is_string());
     assert_eq!(
         run,
         json!({

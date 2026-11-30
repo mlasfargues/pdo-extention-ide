@@ -205,3 +205,13 @@ export function groupByFile<T extends { path: string }>(matches: readonly T[]): 
 export function plural(count: number, one: string, many: string): string {
   return `${count} ${count === 1 ? one : many}`;
 }
+
+/** What a git marker means, for its tooltip. */
+export const STATUS_LABEL: Record<string, string> = {
+  M: "Modifié",
+  A: "Ajouté",
+  D: "Supprimé",
+  R: "Renommé",
+  C: "Copié",
+  U: "Non suivi",
+};

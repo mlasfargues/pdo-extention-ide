@@ -626,3 +626,134 @@
   color: var(--text);
   border-radius: 2px;
 }
+
+/* The git marker in the tree (IIP-6): the letter after the row's name, the
+   name in the marker's colour. */
+.ide-tree__end .ide-git,
+.ide-commit__end .ide-git {
+  margin-left: 0;
+  padding-left: 0;
+  width: 10px;
+  font-size: 10px;
+  text-align: center;
+}
+.ide-git-name--M,
+.ide-git-name--R,
+.ide-git-name--C {
+  color: var(--color-st-await);
+}
+.ide-git-name--A,
+.ide-git-name--U {
+  color: var(--color-st-done);
+}
+.ide-git-name--D {
+  color: var(--color-st-failed);
+}
+
+/* The Commit panel: the changed files to check, then the form at the bottom. */
+.ide-commit {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+.ide-commit__head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px;
+}
+.ide-commit__empty {
+  padding: 16px 8px;
+}
+.ide-commit__list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ide-commit__row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 8px;
+  white-space: nowrap;
+}
+.ide-commit__row:hover {
+  background: var(--hover);
+}
+.ide-commit__icon {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  color: var(--text-3);
+}
+.ide-commit__name {
+  flex: none;
+  max-width: 50%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  cursor: pointer;
+}
+.ide-commit__name:hover:not(:disabled) {
+  text-decoration: underline;
+}
+.ide-commit__name--deleted {
+  text-decoration: line-through;
+  cursor: default;
+}
+.ide-commit__dir {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ide-commit__end {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  margin-left: auto;
+}
+.ide-commit__form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border-top: 1px solid var(--line-soft);
+}
+.ide-commit__message {
+  min-height: 56px;
+  resize: vertical;
+}
+.ide-commit__author {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.ide-commit__submit {
+  justify-content: center;
+  width: 100%;
+}
+.ide-commit__note {
+  margin: 0;
+}
+.ide-commit__last {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  min-width: 0;
+}
+.ide-commit__last-message {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

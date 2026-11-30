@@ -39,6 +39,36 @@ export interface RunInfo {
   writable: boolean;
   /** Why not: the refusal's sentence, for the read-only banner. */
   read_only_reason: string | null;
+  /** Who a Commit IDE of the caller is signed by. */
+  author: Author;
+}
+
+/** The author of a commit. */
+export interface Author {
+  name: string;
+  email: string;
+}
+
+/** A changed file and its git marker. */
+export interface FileStatus {
+  path: string;
+  /** One letter: `M`, `A`, `D`, `R`, `C`, `U` (untracked). */
+  status: string;
+}
+
+/** The changed files of the worktree, by path. */
+export interface GitStatus {
+  files: FileStatus[];
+}
+
+/** A Commit IDE, once on the Run's branch. */
+export interface Committed {
+  sha: string;
+  short: string;
+  branch: string;
+  files: string[];
+  message: string;
+  author: Author;
 }
 
 /** What `create` makes. */
@@ -110,6 +140,11 @@ export class ApiError extends Error {
   }
 }
 
+/** A commit refused because git is busy (an agent writes in the repository): nothing was committed. */
+export function isLocked(error: unknown): error is ApiError {
+  return error instanceof ApiError && error.slug === "locked";
+}
+
 /** A save refused because the file changed on disk since it was read. */
 export function isConflict(error: unknown): error is ApiError {
   return error instanceof ApiError && error.slug === "conflict";
@@ -129,6 +164,10 @@ export interface IdeApi {
   find(run: string, query: string): Promise<NameResults>;
   /** The lines that hold `query`, the Fichiers ignorés, binaries and files over 1 Mo aside. */
   search(run: string, query: string, options: { caseSensitive: boolean; regex: boolean }): Promise<TextResults>;
+  /** The changed files and their marker. */
+  status(run: string): Promise<GitStatus>;
+  /** A Commit IDE of `paths` alone, as on disk (ADR-0002). */
+  commit(run: string, paths: string[], message: string): Promise<Committed>;
 }
 
 const base = (run: string) => `/ext/ide/v1/runs/${encodeURIComponent(run)}`;
@@ -176,6 +215,8 @@ export const httpApi: IdeApi = {
     json<TextResults>(
       `${base(run)}/search?q=${encodeURIComponent(query)}${caseSensitive ? "&case=true" : ""}${regex ? "&regex=true" : ""}`,
     ),
+  status: (run) => json<GitStatus>(`${base(run)}/status`),
+  commit: (run, paths, message) => json<Committed>(`${base(run)}/commit`, "POST", { paths, message }),
   summary: async (run) => {
     const state = await json<CoreRun>(`/runs/${encodeURIComponent(run)}`);
     const running = Object.entries(state.nodes ?? {}).find(([, node]) => node.status === "running")?.[0] ?? null;

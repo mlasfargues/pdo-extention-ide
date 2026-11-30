@@ -9,6 +9,9 @@
 // « Copier le chemin », « Supprimer » (Suppr). The writes stay visible and
 // greyed with their reason when refused (read-only, a Fichier ignoré). A file
 // modified and not saved shows a dot.
+//
+// A changed file shows its git marker (IIP-6): `M`, `A`, `D`, `U`, its name in
+// the marker's colour.
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Menu, TextInput, type MenuEntry } from "@pdo/extension-ui";
 import {
@@ -28,7 +31,7 @@ import {
   Trash2,
 } from "lucide-react";
 import type { Entry, Listing, NewKind } from "./api";
-import { joinPath, languageOf, nameProblem, parentOf } from "./model";
+import { joinPath, languageOf, nameProblem, parentOf, STATUS_LABEL } from "./model";
 
 type Loaded = { state: "loading" } | { state: "ok"; listing: Listing } | { state: "error"; message: string };
 
@@ -67,6 +70,8 @@ export interface FileTreeProps {
   version?: number;
   /** The files modified and not saved. */
   dirty?: ReadonlySet<string>;
+  /** The git marker of the changed files, by path. */
+  statuses?: ReadonlyMap<string, string>;
   actions?: TreeActions;
   createRequest?: CreateRequest | null;
 }
@@ -76,6 +81,7 @@ type Editing = { mode: "create"; parent: string; kind: NewKind } | { mode: "rena
 const ROW_PAD = 8;
 const INDENT = 12;
 const NO_DIRTY: ReadonlySet<string> = new Set();
+const NO_STATUSES: ReadonlyMap<string, string> = new Map();
 
 export function FileIcon({ path }: { path: string }) {
   const language = languageOf(path).id;
@@ -92,6 +98,7 @@ export default function FileTree({
   collapseKey,
   version = 0,
   dirty = NO_DIRTY,
+  statuses = NO_STATUSES,
   actions,
   createRequest,
 }: FileTreeProps) {
@@ -261,6 +268,7 @@ export default function FileTree({
           const open = entry.kind === "dir" && expanded.has(entry.path);
           const renaming = editing?.mode === "rename" && editing.entry.path === entry.path;
           const modified = entry.kind === "file" ? dirty.has(entry.path) : false;
+          const marker = entry.kind === "file" ? statuses.get(entry.path) : undefined;
           const classes = ["ide-tree__row", "d-row"];
           if (entry.ignored) classes.push("ide-tree__row--ignored");
           if (entry.path === activePath) classes.push("ide-tree__row--active");
@@ -298,6 +306,7 @@ export default function FileTree({
                   data-path={entry.path}
                   data-ignored={entry.ignored ? "true" : undefined}
                   data-dirty={modified ? "true" : undefined}
+                  data-git={marker}
                   className={classes.join(" ")}
                   style={{ paddingLeft: ROW_PAD + level * INDENT }}
                   title={entry.ignored ? `${entry.path} (ignoré, lecture seule)` : entry.path}
@@ -308,10 +317,15 @@ export default function FileTree({
                     {entry.kind === "dir" && (open ? <ChevronDown size={12} /> : <ChevronRight size={12} />)}
                   </span>
                   <span className="ide-tree__icon">{icon}</span>
-                  <span className="ide-tree__name">{entry.name}</span>
+                  <span className={marker ? `ide-tree__name ide-git-name--${marker}` : "ide-tree__name"}>{entry.name}</span>
                   <span className="ide-tree__end">
                     {modified && <span className="ide-tree__dot" aria-label="Non enregistré" />}
                     {entry.ignored && <Lock size={11} className="ide-tree__lock" aria-label="Ignoré, lecture seule" />}
+                    {marker && (
+                      <span className={`ide-git ide-git--${marker}`} title={STATUS_LABEL[marker] ?? marker}>
+                        {marker}
+                      </span>
+                    )}
                     {actions && (
                       // The menu's clicks stay in the menu: they neither open nor fold the row.
                       <span className="ide-tree__menu" onClick={(event) => event.stopPropagation()} onKeyDown={(event) => event.stopPropagation()}>

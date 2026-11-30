@@ -5,9 +5,10 @@ L'**IDE lite** d'un Run : une page plein écran, ouverte depuis la barre du Run,
 Vocabulaire : [`CONTEXT.md`](../../CONTEXT.md) ; décisions : [`docs/adr/`](../../docs/adr/) ;
 spec : story IIP-1.
 
-État : lecture (IIP-3), **édition** (IIP-4), Ctrl+P et la recherche plein texte (IIP-7). La vue
-en direct des écritures d'agent (IIP-5) et le commit (IIP-6) suivent ; la décision d'écriture
-selon le Rôle iam est l'objet d'IIP-8.
+État : lecture (IIP-3), **édition** (IIP-4), Ctrl+P et la recherche plein texte (IIP-7),
+**statut git et Commit IDE** (IIP-6). La vue en direct des écritures d'agent (IIP-5) suit ; la
+décision d'écriture selon le Rôle iam, et le nom et l'e-mail de l'auteur lus dans iam, sont
+l'objet d'IIP-8.
 
 ## Ce que fait l'extension
 
@@ -51,6 +52,20 @@ selon le Rôle iam est l'objet d'IIP-8.
   l'occurrence (sélectionnée), ligne mise en évidence et centrée. Au-delà de **200 lignes**
   (plafond fixé par IIP-7), un `Banner` dit « Seuls les 200 premiers résultats sont montrés :
   précisez la recherche ».
+- **Les marqueurs git** (IIP-6) : un fichier changé porte sa lettre dans l'arbre, la palette et
+  le panneau Commit (`M` modifié, `A` ajouté, `D` supprimé, `U` non suivi, `R` renommé), son nom
+  dans la couleur du marqueur (`M` `--color-st-await`, `A` et `U` `--color-st-done`, `D`
+  `--color-st-failed`, nom barré). L'état est relu après une sauvegarde, un geste de l'arbre, un
+  commit, et toutes les 5 s tant que la page est visible (les écritures d'agent).
+- **Le panneau Commit** (onglet de la barre latérale, avec le nombre de fichiers changés) : case
+  « Tout cocher » à état mixte, « MODIFICATIONS n », une ligne par fichier (case, icône, nom qui
+  ouvre le fichier, dossier, point s'il n'est pas enregistré, marqueur). **Rien n'est coché par
+  défaut.** Un `Banner` prévient si un fichier coché n'est pas enregistré (« Le commit prend la
+  version du disque », « Tout enregistrer ») ; message obligatoire ; « Auteur : <nom> » ;
+  « Commiter N fichiers » (Ctrl+Entrée), grisé avec sa raison sans case cochée ou sans message.
+  Un dépôt verrouillé donne le `Banner` « Commit impossible » avec « Réessayer » ; un succès, un
+  toast « Commit <sha> : N fichiers sur <branche> », les cases décochées et le dernier commit
+  rappelé. En lecture seule, cases, message et bouton sont grisés avec la raison du refus.
 - **L'arbre** se charge dossier par dossier. `.git` n'est jamais montré. Les fichiers ignorés
   (toutes les règles de git, `git check-ignore`) sont masqués ; la bascule les montre en
   italique, avec un cadenas.
@@ -59,7 +74,7 @@ selon le Rôle iam est l'objet d'IIP-8.
 
 | Route | Réponse |
 | --- | --- |
-| `GET /v1/runs/{run}` | `{run, branch, writable, read_only_reason}` |
+| `GET /v1/runs/{run}` | `{run, branch, writable, read_only_reason, author: {name, email}}` ; `author` signe les Commits IDE de l'appelant |
 | `GET /v1/runs/{run}/tree?path=<dossier>&ignored=<bool>` | `{path, ignored, entries: [{name, path, kind: "dir"\|"file", ignored}]}`, dossiers d'abord |
 | `GET /v1/runs/{run}/file?path=<fichier>` | `{path, size, fingerprint: "sha256:<hex>", binary, too_large, ignored, content}` ; `content` est `null` pour un binaire ou plus de 1 Mo |
 | `PUT /v1/runs/{run}/file` `{path, content, fingerprint, force}` | le fichier tel qu'écrit ; 409 `conflict` avec `fingerprint` (celle du disque, `null` si le fichier a disparu) si l'Empreinte est périmée, sauf `force` |
@@ -67,6 +82,8 @@ selon le Rôle iam est l'objet d'IIP-8.
 | `POST /v1/runs/{run}/entries/rename` `{from, to}` | l'entrée renommée ; 409 `exists` |
 | `DELETE /v1/runs/{run}/entries?path=<chemin>` | 204 ; un dossier est supprimé avec son contenu, un lien symbolique est supprimé lui-même |
 | `GET /v1/runs/{run}/files?q=<nom>` | `{query, files: [{path, status}], truncated, limit: 12}` : les meilleurs d'abord ; sans `q`, les fichiers changés selon git, par chemin |
+| `GET /v1/runs/{run}/status` | `{files: [{path, status}]}` : les fichiers changés selon git (`git status`, non suivis compris, ignorés exclus), par chemin |
+| `POST /v1/runs/{run}/commit` `{paths, message}` | 201 `{sha, short, branch, files, message, author}` ; 400 `invalid` sans message, sans chemin ou pour un chemin sans changement ; 409 `locked` si git est occupé (rien n'est commité, à réessayer) |
 | `GET /v1/runs/{run}/search?q=<texte>&case=<bool>&regex=<bool>` | `{query, case_sensitive, regex, matches: [{path, line, column, length, fragments: [{text, hit}]}], truncated, limit: 200}` ; `column` et `length` en unités UTF-16 (celles de l'éditeur) ; 400 `invalid` sous 2 caractères ou pour une expression invalide |
 
 - **Recherche** : seuls les fichiers que git liste (suivis ou non suivis, `git ls-files
@@ -85,6 +102,25 @@ selon le Rôle iam est l'objet d'IIP-8.
   l'accorde : qui lit écrit. Le refus selon le Rôle (Reader en lecture seule) viendra d'iam (IIP-8).
   Un fichier binaire, de plus de 1 Mo ou ignoré répond 422 `not_editable`, y compris pour créer ou
   renommer vers un chemin ignoré.
+- **Commit IDE** (ADR-0002) : une écriture, gardée par le même point de décision. Le commit ne
+  contient que les chemins cochés, tels qu'ils sont sur le disque (un fichier supprimé est
+  commité supprimé), par-dessus la branche du Run. Il est construit dans un index à lui
+  (`GIT_INDEX_FILE`, `read-tree` de `HEAD`, `update-index` des seuls chemins, `write-tree`,
+  `commit-tree`), jamais par `git add` ; la branche n'avance que depuis le commit lu
+  (`update-ref` avec l'ancienne valeur). Ce que les agents ont indexé reste indexé ; seules les
+  entrées des chemins commités sont alignées sur le commit, comme le fait `git commit --only`,
+  pour que le prochain commit d'un agent ne le défasse pas. L'index partagé est tenu verrouillé
+  (`index.lock`, le protocole de git) du début à la fin : si un agent le tient, ou si la branche
+  a bougé, la réponse est 409 `locked` et rien n'est commité.
+- **Auteur et committer** : le committer est l'identité git du daemon (`git var
+  GIT_COMMITTER_IDENT` : sa configuration et son environnement ; `PDO <pdo@localhost>` s'il n'en
+  a pas). L'auteur est l'Actor de la requête, sous le nom que le core lui donne
+  (`Host::display_name`, celui d'une extension d'identité). L'API d'extension ne donne pas
+  d'e-mail : en attendant iam (IIP-8), un Utilisateur identifié signe `<id>@<namespace>.invalid`,
+  qui nomme l'Actor sans viser une boîte. **Sans iam** (daemon de dev), l'Actor est l'opérateur
+  local, la personne au clavier de la machine du daemon : il signe avec l'identité git du daemon
+  (son nom remplacé par celui que le core lui donnerait), auteur et committer sont alors la même
+  personne ; sans identité git, « Opérateur local ».
 - **Run archivé** : l'`authorize` de l'extension refuse toute opération `ide/worktree` sur un Run
   dont le worktree n'est plus sur disque (`Host::run_worktree`, `present: false`), avec la phrase
   « Run archivé : worktree supprimé à l'archivage ».
@@ -147,9 +183,12 @@ Vitest, `ui/src/test/extensionUi.tsx` en est le double.
   Host de test qui joue une extension de droits : Reader, Developer, refus, lecture de l'extension
   retenue, Run archivé, traversée, liens symboliques, `.git`, ignorés, binaire, plus de 1 Mo ;
   écriture accordée et refusée, Empreinte périmée, création, renommage, suppression, gardes de
-  chemin sur les écritures ; recherche par nom et plein texte : plafonds, exclusions, droits) et
+  chemin sur les écritures ; recherche par nom et plein texte : plafonds, exclusions, droits ;
+  statut git et Commit IDE : marqueurs, commit partiel, auteur et committer, index des agents
+  intact, fichier ajouté et supprimé, premier commit, worktree lié, refus d'un Reader, dépôt
+  verrouillé puis réessayé, message et chemins invalides) et
   `vitest` (arbre, onglets, page, éditeur modifié et sauvegarde, conflit, lecture seule, actions
-  de l'arbre, modèle, commande, palette Ctrl+P, panneau Recherche).
+  de l'arbre, modèle, commande, palette Ctrl+P, panneau Recherche, marqueurs git, panneau Commit).
 - `make lint` : `cargo fmt --check`, `clippy -D warnings`, `tsc`.
 - `make scoped` : les mêmes, limités aux parties changées depuis `BASE`.
 

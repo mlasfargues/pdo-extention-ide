@@ -4,8 +4,10 @@
 // write a refusal).
 import {
   ApiError,
+  type Committed,
   type Entry,
   type FileContent,
+  type GitStatus,
   type IdeApi,
   type Listing,
   type NameResults,
@@ -42,7 +44,12 @@ export class FakeApi implements IdeApi {
   readonly files: Record<string, FakeFile>;
   readonly ignored: string[];
   /** The git state of the changed files, by path. */
-  status: Record<string, string> = {};
+  changes: Record<string, string> = {};
+  /** The commits made, the last last. */
+  readonly commits: Committed[] = [];
+  /** The next commits refused as « locked » (git busy). */
+  locked = 0;
+  author = { name: "Alice Martin", email: "alice@example.org" };
   /** The caps of the searches (the server's: 12 and 200). */
   nameLimit = 12;
   textLimit = 200;
@@ -58,7 +65,13 @@ export class FakeApi implements IdeApi {
 
   run(run: string) {
     if (this.refusal) return Promise.reject(new ApiError(403, "operation_refused", this.refusal));
-    return Promise.resolve({ run, branch: `pdo/run-${run}`, writable: this.writeRefusal === null, read_only_reason: this.writeRefusal });
+    return Promise.resolve({
+      run,
+      branch: `pdo/run-${run}`,
+      writable: this.writeRefusal === null,
+      read_only_reason: this.writeRefusal,
+      author: this.author,
+    });
   }
 
   summary(): Promise<RunSummary> {
@@ -174,10 +187,10 @@ export class FakeApi implements IdeApi {
       ? visible
           .filter((path) => inOrder(path.toLowerCase()))
           .sort((a, b) => Number(inOrder((b.split("/").pop() ?? b).toLowerCase())) - Number(inOrder((a.split("/").pop() ?? a).toLowerCase())))
-      : Object.keys(this.status).sort();
+      : Object.keys(this.changes).sort();
     return Promise.resolve({
       query,
-      files: matching.slice(0, this.nameLimit).map((path) => ({ path, status: this.status[path] ?? null })),
+      files: matching.slice(0, this.nameLimit).map((path) => ({ path, status: this.changes[path] ?? null })),
       truncated: matching.length > this.nameLimit,
       limit: this.nameLimit,
     });
@@ -218,5 +231,29 @@ export class FakeApi implements IdeApi {
       });
     }
     return Promise.resolve({ query, case_sensitive: options.caseSensitive, regex: options.regex, matches, truncated, limit: this.textLimit });
+  }
+
+  status(): Promise<GitStatus> {
+    this.calls.push("status");
+    const files = Object.entries(this.changes)
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([path, status]) => ({ path, status }));
+    return Promise.resolve({ files });
+  }
+
+  /** The checked paths committed: they leave the git state. */
+  commit(run: string, paths: string[], message: string): Promise<Committed> {
+    this.calls.push(`commit ${paths.join(",")}`);
+    const refused = this.refused();
+    if (refused) return refused;
+    if (this.locked > 0) {
+      this.locked -= 1;
+      return Promise.reject(new ApiError(409, "locked", "the index of the worktree is locked (index.lock)"));
+    }
+    for (const path of paths) delete this.changes[path];
+    const sha = `${(this.commits.length + 1).toString(16).padStart(7, "a")}${"0".repeat(33)}`;
+    const committed = { sha, short: sha.slice(0, 7), branch: `pdo/run-${run}`, files: paths, message, author: this.author };
+    this.commits.push(committed);
+    return Promise.resolve(committed);
   }
 }

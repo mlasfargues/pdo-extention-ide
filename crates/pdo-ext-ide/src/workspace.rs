@@ -144,7 +144,7 @@ pub const NOT_EDITABLE_TOO_LARGE: &str = "the file is over 1 Mo: not editable";
 /// file written, with no other save of the IDE in between.
 static WRITES: Mutex<()> = Mutex::new(());
 
-fn writing() -> std::sync::MutexGuard<'static, ()> {
+pub(crate) fn writing() -> std::sync::MutexGuard<'static, ()> {
     WRITES
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())

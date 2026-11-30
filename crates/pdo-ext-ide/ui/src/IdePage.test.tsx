@@ -366,3 +366,46 @@ describe("editing in the IDE lite", () => {
     expect(shell.close).toHaveBeenCalled();
   });
 });
+
+describe("git in the IDE lite", () => {
+  it("marks the changed files, commits the checked one, the other stays marked", async () => {
+    const api = new FakeApi(WORKTREE, ["node_modules"]);
+    api.changes = { "src/lib.rs": "M", "src/main.rs": "M" };
+    page(api);
+    await openFile("src", /lib\.rs/);
+    expect(screen.getByRole("treeitem", { name: /lib\.rs/ })).toHaveAttribute("data-git", "M");
+    expect(screen.getByRole("treeitem", { name: /main\.rs/ })).toHaveAttribute("data-git", "M");
+
+    const tab = screen.getByRole("tab", { name: /Commit/ });
+    expect(tab).toHaveTextContent("Commit2");
+    await userEvent.click(tab);
+    expect(screen.getByText("Auteur : Alice Martin")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("checkbox", { name: "Inclure src/lib.rs" }));
+    await userEvent.type(screen.getByRole("textbox", { name: "Message du commit" }), "Une correction");
+    await userEvent.click(screen.getByRole("button", { name: "Commiter 1 fichier" }));
+
+    await waitFor(() => expect(api.commits).toHaveLength(1));
+    expect(api.commits[0].files).toEqual(["src/lib.rs"]);
+    await waitFor(() => expect(screen.getByRole("tab", { name: /Commit/ })).toHaveTextContent("Commit1"));
+    await userEvent.click(screen.getByRole("tab", { name: /Fichiers/ }));
+    expect(screen.getByRole("treeitem", { name: /lib\.rs/ })).not.toHaveAttribute("data-git");
+    expect(screen.getByRole("treeitem", { name: /main\.rs/ })).toHaveAttribute("data-git", "M");
+  });
+
+  it("reads the git state again after a save", async () => {
+    const api = new FakeApi(WORKTREE, ["node_modules"]);
+    page(api);
+    await openFile("src", /lib\.rs/);
+    await waitFor(() => expect(api.calls).toContain("status"));
+    const before = api.calls.filter((call) => call === "status").length;
+    api.changes = { "src/lib.rs": "M" };
+    const editor = document.querySelector(".cm-content") as HTMLElement;
+    await act(async () => {
+      const view = EditorView.findFromDOM(editor)!;
+      view.dispatch({ changes: { from: 0, insert: "// edited\n" } });
+    });
+    await userEvent.keyboard("{Control>}s{/Control}");
+    await waitFor(() => expect(api.calls.filter((call) => call === "status").length).toBeGreaterThan(before));
+    await waitFor(() => expect(screen.getByRole("treeitem", { name: /lib\.rs/ })).toHaveAttribute("data-git", "M"));
+  });
+});

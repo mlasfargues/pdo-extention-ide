@@ -13,18 +13,23 @@
 //!
 //! The refusals come before anything is looked at on disk: a refused Actor
 //! learns nothing of the Run's files.
+//!
+//! A Commit IDE is a write: it goes through the same decision point. Its
+//! author is the Actor, as [`author_of`] names them.
 
 use pdo_extension_api::{
     Actor, Authorization, Denied, Host, Operation, ResourceDeclaration, ResourceKind, RunWorktree,
     Verb,
 };
 
+use crate::git::Author;
 use crate::ID;
 
 /// The kind of the extension's Ressource: the worktree of a Run.
 pub const WORKTREE: &str = "worktree";
 
-/// The verb of every write on the worktree: save, create, rename, delete.
+/// The verb of every write on the worktree: save, create, rename, delete,
+/// commit.
 pub const WRITE: &str = "write";
 
 /// The verb the archived Run's toolbar button declares: always refused, with
@@ -45,8 +50,8 @@ pub fn declaration() -> ResourceDeclaration {
     ResourceDeclaration::new(WORKTREE, "Worktrees de Run", ["read", WRITE, OPEN_ARCHIVED])
         .described(
             "Les fichiers du worktree d'un Run dans l'IDE lite ; la lecture exige aussi de lire \
-             le Run, l'écriture (sauvegarde, création, renommage, suppression) aussi de lire les \
-             fichiers",
+             le Run, l'écriture (sauvegarde, création, renommage, suppression, commit) aussi de \
+             lire les fichiers",
         )
 }
 
@@ -130,10 +135,74 @@ pub fn open_for_read(host: &dyn Host, actor: &Actor, run: &str) -> Result<RunWor
     Ok(worktree)
 }
 
+/// The name a commit is signed with when the core gives the local operator
+/// none and the daemon has no git identity.
+pub const LOCAL_OPERATOR: &str = "Opérateur local";
+
+/// The author of a Commit IDE made by `actor` (ADR-0002): the name the core
+/// gives them (`Host::display_name`, an identity extension's).
+///
+/// - The local operator (no identity extension, the development daemon) is
+///   the person at the keyboard of the daemon's machine: they sign with its
+///   git identity (`daemon`), under the name the core gives them if it gives
+///   one. Author and committer are then the same person.
+/// - A person an identity extension names: their display name. The core's
+///   API gives no e-mail: until iam gives it (IIP-8), the e-mail is
+///   `<id>@<namespace>.invalid`, which names the Actor and never a mailbox.
+pub fn author_of(host: &dyn Host, actor: &Actor, daemon: Option<Author>) -> Author {
+    let shown = host.display_name(actor).map(|display| display.name);
+    match actor {
+        Actor::LocalOperator => {
+            let daemon = daemon.unwrap_or_else(|| Author {
+                name: LOCAL_OPERATOR.into(),
+                email: "local-operator@pdo.invalid".into(),
+            });
+            Author {
+                name: shown.unwrap_or(daemon.name),
+                email: daemon.email,
+            }
+        }
+        Actor::Identified { namespace, id } => Author {
+            name: shown.unwrap_or_else(|| id.clone()),
+            email: format!("{id}@{namespace}.invalid"),
+        },
+        // An agent, a trigger: never at the page, named by their kind.
+        other => Author {
+            name: shown.unwrap_or_else(|| other.kind().to_string()),
+            email: format!("{}@pdo.invalid", other.kind()),
+        },
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use pdo_extension_api::NeutralHost;
+
+    #[test]
+    fn the_local_operator_signs_with_the_daemons_identity() {
+        let daemon = Author {
+            name: "Alice Martin".into(),
+            email: "alice@example.org".into(),
+        };
+        assert_eq!(
+            author_of(&NeutralHost, &Actor::LocalOperator, Some(daemon.clone())),
+            daemon
+        );
+        let unknown = author_of(&NeutralHost, &Actor::LocalOperator, None);
+        assert_eq!(unknown.name, LOCAL_OPERATOR);
+    }
+
+    #[test]
+    fn a_person_signs_with_the_name_the_core_gives() {
+        let actor = Actor::Identified {
+            namespace: "iam".into(),
+            id: "u-42".into(),
+        };
+        let author = author_of(&NeutralHost, &actor, None);
+        assert_eq!(author.name, "u-42", "no display name: the id");
+        assert_eq!(author.email, "u-42@iam.invalid");
+    }
 
     #[test]
     fn the_archived_button_is_always_refused_with_its_sentence() {

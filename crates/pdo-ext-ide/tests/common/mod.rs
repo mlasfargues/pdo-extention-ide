@@ -19,8 +19,8 @@ use pdo_extension_api::axum::http::{Request, StatusCode};
 use pdo_extension_api::axum::Router;
 use pdo_extension_api::serde_json::{self, Value};
 use pdo_extension_api::{
-    Actor, Attributes, Authorization, EntityRef, Extension, ExtensionContext, ExtensionEvent, Host,
-    Operation, OperationApplied, ResourceKind, RunWorktree, Verb,
+    Actor, ActorDisplay, Attributes, Authorization, EntityRef, Extension, ExtensionContext,
+    ExtensionEvent, Host, Operation, OperationApplied, ResourceKind, RunWorktree, Verb,
 };
 use tower::ServiceExt;
 
@@ -43,6 +43,8 @@ pub struct FakeHost {
     roles: Mutex<HashMap<String, (String, Role)>>,
     without_ide_read: Mutex<HashSet<String>>,
     without_write: Mutex<HashSet<String>>,
+    /// The names an identity extension gives, by Actor.
+    names: Mutex<HashMap<String, String>>,
     asked: Mutex<Vec<(Actor, Operation)>>,
     /// The extension, asked as the core asks every extension.
     extension: OnceLock<Arc<Ide>>,
@@ -82,6 +84,14 @@ impl FakeHost {
     /// an extension of rights).
     pub fn withhold_write(&self, actor: &Actor) {
         self.without_write.lock().unwrap().insert(key(actor));
+    }
+
+    /// An identity extension shows `actor` as `name`.
+    pub fn name(&self, actor: &Actor, name: &str) {
+        self.names
+            .lock()
+            .unwrap()
+            .insert(key(actor), name.to_string());
     }
 
     pub fn asked(&self) -> Vec<(Actor, Operation)> {
@@ -135,6 +145,11 @@ impl Host for FakeHost {
 
     fn on_create(&self, _actor: &Actor, _entity: &EntityRef) -> Attributes {
         Attributes::new()
+    }
+
+    fn display_name(&self, actor: &Actor) -> Option<ActorDisplay> {
+        let names = self.names.lock().unwrap();
+        names.get(&key(actor)).map(ActorDisplay::new)
     }
 
     fn run_project(&self, run_id: &str) -> Option<String> {

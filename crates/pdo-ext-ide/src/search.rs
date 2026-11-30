@@ -10,7 +10,7 @@
 //!
 //! Blocking (the disk, git): the routes call it off the async threads.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::fs;
 use std::path::Path;
 use std::process::Command;
@@ -19,6 +19,7 @@ use regex_automata::meta::Regex;
 use regex_automata::util::syntax;
 use serde::Serialize;
 
+use crate::git;
 use crate::path_guard::{Worktree, GIT_DIR};
 use crate::workspace::{ReadError, BINARY_PROBE, MAX_FILE_BYTES};
 
@@ -95,7 +96,7 @@ pub struct TextResults {
 /// [`NAME_LIMIT`]. An empty query gives the files git sees changed (the
 /// palette's « Récents et modifiés »), by path.
 pub fn by_name(worktree: &Worktree, query: &str) -> Result<NameResults, ReadError> {
-    let statuses = statuses(worktree.root());
+    let statuses = git::statuses(worktree.root());
     let terms: Vec<Vec<char>> = query
         .split_whitespace()
         .map(|term| term.to_lowercase().chars().collect())
@@ -264,59 +265,6 @@ fn searchable_text(worktree: &Worktree, path: &str) -> Option<String> {
         return None;
     }
     String::from_utf8(bytes).ok()
-}
-
-/// The git state of the changed files, by path: one letter each.
-fn statuses(root: &Path) -> HashMap<String, String> {
-    let output = Command::new("git")
-        .arg("-C")
-        .arg(root)
-        .args([
-            "-c",
-            "core.quotePath=false",
-            "status",
-            "--porcelain=v1",
-            "-z",
-            "--untracked-files=all",
-        ])
-        .output();
-    let Ok(output) = output else {
-        return HashMap::new();
-    };
-    if !output.status.success() {
-        return HashMap::new();
-    }
-    parse_statuses(&output.stdout)
-}
-
-/// `git status --porcelain=v1 -z`: `XY path`, a rename or a copy followed by
-/// its former path.
-fn parse_statuses(stdout: &[u8]) -> HashMap<String, String> {
-    let mut statuses = HashMap::new();
-    let mut records = stdout
-        .split(|byte| *byte == 0)
-        .filter_map(|part| std::str::from_utf8(part).ok());
-    while let Some(record) = records.next() {
-        if record.len() < 4 {
-            continue;
-        }
-        let (code, path) = record.split_at(3);
-        let mut letters = code.chars();
-        let (x, y) = (letters.next().unwrap_or(' '), letters.next().unwrap_or(' '));
-        if matches!(x, 'R' | 'C') {
-            records.next();
-        }
-        let marker = match (x, y) {
-            ('?', _) => 'U',
-            (' ', y) => y,
-            (x, _) => x,
-        };
-        if path.ends_with('/') {
-            continue;
-        }
-        statuses.insert(path.to_string(), marker.to_string());
-    }
-    statuses
 }
 
 /// How well `path` matches every term, `None` when one does not: a term in
@@ -534,17 +482,5 @@ mod tests {
                 },
             ]
         );
-    }
-
-    #[test]
-    fn git_states_take_one_letter() {
-        let out = b" M src/lib.rs\0A  src/new.rs\0?? notes.md\0R  b.rs\0a.rs\0 D gone.rs\0";
-        let statuses = parse_statuses(out);
-        assert_eq!(statuses["src/lib.rs"], "M");
-        assert_eq!(statuses["src/new.rs"], "A");
-        assert_eq!(statuses["notes.md"], "U");
-        assert_eq!(statuses["b.rs"], "R");
-        assert_eq!(statuses["gone.rs"], "D");
-        assert!(!statuses.contains_key("a.rs"));
     }
 }

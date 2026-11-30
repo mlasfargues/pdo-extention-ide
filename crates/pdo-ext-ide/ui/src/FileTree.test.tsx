@@ -79,3 +79,19 @@ describe("the tree of the worktree", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("worktree supprimé à l'archivage");
   });
 });
+
+describe("the git markers of the tree", () => {
+  it("marks a changed file with its letter, its name in the marker's colour", async () => {
+    const api = new FakeApi(WORKTREE, ["node_modules"]);
+    tree(api, { statuses: new Map([["Cargo.toml", "M"], ["src/lib.rs", "U"]]) });
+    const cargo = await screen.findByRole("treeitem", { name: /Cargo\.toml/ });
+    expect(cargo).toHaveAttribute("data-git", "M");
+    expect(within(cargo).getByTitle("Modifié")).toHaveTextContent("M");
+    expect(cargo.querySelector(".ide-tree__name")).toHaveClass("ide-git-name--M");
+    await userEvent.click(screen.getByRole("treeitem", { name: /^src$/ }));
+    const lib = await screen.findByRole("treeitem", { name: /lib\.rs/ });
+    expect(within(lib).getByTitle("Non suivi")).toHaveTextContent("U");
+    expect(screen.getByRole("treeitem", { name: /main\.rs/ })).not.toHaveAttribute("data-git");
+    expect(screen.getByRole("treeitem", { name: /^src$/ })).not.toHaveAttribute("data-git");
+  });
+});

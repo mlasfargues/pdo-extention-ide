@@ -9,6 +9,7 @@ import {
   type ButtonHTMLAttributes,
   type ComponentType,
   type InputHTMLAttributes,
+  type TextareaHTMLAttributes,
   type ReactElement,
   type ReactNode,
 } from "react";
@@ -27,10 +28,54 @@ export function copyToClipboard(text: string): Promise<boolean> {
 }
 
 /** The toasts shown, in order. */
-export const toasts: { text: string; kind?: string }[] = [];
+export const toasts: { text: string; kind?: string; title?: string }[] = [];
 
-export function toast(text: string, kind?: string): void {
-  toasts.push({ text, kind });
+export function toast(text: string, kind?: string, options?: { title?: string }): void {
+  toasts.push({ text, kind, title: options?.title });
+}
+
+export function Checkbox({
+  checked,
+  onChange,
+  label,
+  children,
+  disabled,
+  mixed,
+}: {
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+  label: string;
+  children?: ReactNode;
+  disabled?: boolean;
+  mixed?: boolean;
+}) {
+  return (
+    <label>
+      <input
+        type="checkbox"
+        aria-label={label}
+        checked={checked}
+        disabled={disabled}
+        data-mixed={mixed ? "true" : undefined}
+        aria-checked={mixed ? "mixed" : checked}
+        onChange={(event) => onChange(event.target.checked)}
+      />
+      {children}
+    </label>
+  );
+}
+
+interface TextAreaProps extends TextareaHTMLAttributes<HTMLTextAreaElement> {
+  mono?: boolean;
+  invalid?: boolean;
+}
+
+export const TextArea = forwardRef<HTMLTextAreaElement, TextAreaProps>(function TextArea({ mono: _mono, invalid, ...rest }, ref) {
+  return <textarea ref={ref} aria-invalid={invalid || undefined} {...rest} />;
+});
+
+export function Avatar({ name, title }: { name: string; title?: string; size?: number; actor?: unknown; kind?: string }) {
+  return <span data-avatar={name} title={title ?? name} />;
 }
 
 interface IconButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, "children"> {
