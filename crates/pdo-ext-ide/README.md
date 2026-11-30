@@ -5,9 +5,9 @@ L'**IDE lite** d'un Run : une page plein écran, ouverte depuis la barre du Run,
 Vocabulaire : [`CONTEXT.md`](../../CONTEXT.md) ; décisions : [`docs/adr/`](../../docs/adr/) ;
 spec : story IIP-1.
 
-État : lecture (IIP-3), **édition** (IIP-4), Ctrl+P et la recherche plein texte (IIP-7). La vue
-en direct des écritures d'agent (IIP-5) et le commit (IIP-6) suivent ; la décision d'écriture
-selon le Rôle iam est l'objet d'IIP-8.
+État : lecture (IIP-3), **édition** (IIP-4), Ctrl+P et la recherche plein texte (IIP-7), **vue en
+direct des écritures d'agent** (IIP-5). Le commit (IIP-6) suit ; la décision d'écriture selon le
+Rôle iam est l'objet d'IIP-8.
 
 ## Ce que fait l'extension
 
@@ -51,6 +51,20 @@ selon le Rôle iam est l'objet d'IIP-8.
   l'occurrence (sélectionnée), ligne mise en évidence et centrée. Au-delà de **200 lignes**
   (plafond fixé par IIP-7), un `Banner` dit « Seuls les 200 premiers résultats sont montrés :
   précisez la recherche ».
+- **Les écritures d'agent en direct** (IIP-5) : tant que la page est ouverte, l'arbre suit le disque
+  sans rafraîchir (ajout, suppression, renommage). Une entrée écrite par un agent clignote et
+  porte un robot `--color-st-running` qui pulse, environ 8 s, dans l'arbre (et sur un dossier
+  replié qui la contient) et dans son onglet ; l'en-tête montre l'`Avatar` d'agent et « écrit N
+  fichiers ». Un fichier ouvert **sans modification locale** se recharge seul : flash du contenu,
+  « Rechargé : écrit par <node> à hh:mm » dans la barre de chemin. Un fichier ouvert **modifié**
+  reçoit le `Banner` `awaiting` « Modifié par un agent pendant votre édition » (Node, heure),
+  « Recharger la sienne » ou « Garder la mienne » ; seul « Garder la mienne » permet ensuite
+  d'écraser par Ctrl+S (la version de l'agent devient l'Empreinte lue : une nouvelle écriture
+  redonne un conflit). Un fichier **supprimé** reçoit le `Banner` `failed` « Supprimé par un
+  agent », avec « Recréer avec ma version » (s'il est modifié) et « Fermer l'onglet » ; son nom est
+  barré dans l'onglet. Les écritures de la page elle-même (sauvegarde, création, renommage,
+  suppression) ne passent pas pour celles d'un agent. Le Node nommé est celui en cours quand le
+  lot arrive (le core ne dit pas qui a écrit).
 - **L'arbre** se charge dossier par dossier. `.git` n'est jamais montré. Les fichiers ignorés
   (toutes les règles de git, `git check-ignore`) sont masqués ; la bascule les montre en
   italique, avec un cadenas.
@@ -67,6 +81,7 @@ selon le Rôle iam est l'objet d'IIP-8.
 | `POST /v1/runs/{run}/entries/rename` `{from, to}` | l'entrée renommée ; 409 `exists` |
 | `DELETE /v1/runs/{run}/entries?path=<chemin>` | 204 ; un dossier est supprimé avec son contenu, un lien symbolique est supprimé lui-même |
 | `GET /v1/runs/{run}/files?q=<nom>` | `{query, files: [{path, status}], truncated, limit: 12}` : les meilleurs d'abord ; sans `q`, les fichiers changés selon git, par chemin |
+| `GET /v1/runs/{run}/live?ignored=<bool>` (WebSocket) | la présence de la page sur le worktree : tant que la socket vit, le watcher tourne ; la page envoie `{"ignored": <bool>}` quand sa bascule change. Rien n'y descend que des pings : les lots partent sur `/ws` |
 | `GET /v1/runs/{run}/search?q=<texte>&case=<bool>&regex=<bool>` | `{query, case_sensitive, regex, matches: [{path, line, column, length, fragments: [{text, hit}]}], truncated, limit: 200}` ; `column` et `length` en unités UTF-16 (celles de l'éditeur) ; 400 `invalid` sous 2 caractères ou pour une expression invalide |
 
 - **Recherche** : seuls les fichiers que git liste (suivis ou non suivis, `git ls-files
@@ -75,6 +90,18 @@ selon le Rôle iam est l'objet d'IIP-8.
   Une ligne longue est coupée autour de sa première occurrence (`…`). Les deux routes s'arrêtent
   à leur plafond et le disent (`truncated`).
 
+- **Vue en direct** (`src/live.rs`) : **un watcher par worktree ouvert**, démarré par la première
+  page (sa socket `/live`) et arrêté à la fermeture de la dernière. Il surveille chaque dossier du
+  worktree un par un, sauf `.git` et les dossiers ignorés (`target/`, `node_modules/` : un build
+  n'inonde rien et n'épuise pas les watches du système), un nouveau dossier dès qu'il apparaît.
+  Les changements sont **regroupés en lots** de 300 ms (chaque chemin une fois, 200 au plus, puis
+  `truncated` : la page relit l'arbre) et publiés sur `/ws` (`Host::publish`) comme l'événement
+  d'extension `worktree_changed`, `{run, changes: [{path, change: "created"|"modified"|"removed",
+  kind, ignored}], truncated, at}`, **gardé par la lecture du Run** (`run` × `read`, dans son
+  Projet) : une connexion dont l'Actor ne lit pas le Run ne reçoit rien. Une entrée ignorée d'un
+  dossier surveillé (`build.log`) n'est relayée, marquée `ignored`, que tant qu'une page montre les
+  fichiers ignorés. La page écoute `/ws` par sa propre connexion (`openProbedSocket`) ; un `resync`
+  ou une reconnexion lui fait relire l'arbre et ses onglets.
 - **Droits** : chaque route demande au Host `run` × `read` **et** `ide/worktree` × `read`, visant le
   Run et placées dans son Projet, avant de regarder le disque. Un refus est celui du core (403
   `operation_refused`), identique quel que soit le chemin demandé : rien ne fuit de l'existence des
@@ -147,9 +174,11 @@ Vitest, `ui/src/test/extensionUi.tsx` en est le double.
   Host de test qui joue une extension de droits : Reader, Developer, refus, lecture de l'extension
   retenue, Run archivé, traversée, liens symboliques, `.git`, ignorés, binaire, plus de 1 Mo ;
   écriture accordée et refusée, Empreinte périmée, création, renommage, suppression, gardes de
-  chemin sur les écritures ; recherche par nom et plein texte : plafonds, exclusions, droits) et
-  `vitest` (arbre, onglets, page, éditeur modifié et sauvegarde, conflit, lecture seule, actions
-  de l'arbre, modèle, commande, palette Ctrl+P, panneau Recherche).
+  chemin sur les écritures ; recherche par nom et plein texte : plafonds, exclusions, droits ; vue
+  en direct : nombre de watchers et de threads, publication et garde, lots, ignorés, nouveau
+  dossier, `.git`, refus de la socket) et `vitest` (arbre, onglets, page, éditeur modifié et
+  sauvegarde, conflit, lecture seule, actions de l'arbre, modèle, commande, palette Ctrl+P, panneau
+  Recherche, vue en direct : arbre, robot, rechargement d'un fichier propre, bandeaux).
 - `make lint` : `cargo fmt --check`, `clippy -D warnings`, `tsc`.
 - `make scoped` : les mêmes, limités aux parties changées depuis `BASE`.
 

@@ -477,7 +477,7 @@ fn order(a: &Entry, b: &Entry) -> Ordering {
 /// (`.gitignore` at any depth, `info/exclude`, the global excludes), a path
 /// inside an ignored folder included; a tracked file never. Nothing when git
 /// cannot tell (no repository).
-fn ignored_among(root: &Path, paths: &[&str]) -> HashSet<String> {
+pub(crate) fn ignored_among(root: &Path, paths: &[&str]) -> HashSet<String> {
     if paths.is_empty() {
         return HashSet::new();
     }

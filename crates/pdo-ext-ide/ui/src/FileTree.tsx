@@ -9,9 +9,13 @@
 // « Copier le chemin », « Supprimer » (Suppr). The writes stay visible and
 // greyed with their reason when refused (read-only, a Fichier ignoré). A file
 // modified and not saved shows a dot.
+//
+// An entry an agent just wrote (IIP-5) flashes and shows a pulsing robot; a
+// folded folder shows it when an entry inside was written.
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Menu, TextInput, type MenuEntry } from "@pdo/extension-ui";
 import {
+  Bot,
   ChevronDown,
   ChevronRight,
   Copy,
@@ -28,7 +32,7 @@ import {
   Trash2,
 } from "lucide-react";
 import type { Entry, Listing, NewKind } from "./api";
-import { joinPath, languageOf, nameProblem, parentOf } from "./model";
+import { isUnder, joinPath, languageOf, nameProblem, parentOf } from "./model";
 
 type Loaded = { state: "loading" } | { state: "ok"; listing: Listing } | { state: "error"; message: string };
 
@@ -67,6 +71,8 @@ export interface FileTreeProps {
   version?: number;
   /** The files modified and not saved. */
   dirty?: ReadonlySet<string>;
+  /** The entries an agent wrote lately. */
+  live?: ReadonlySet<string>;
   actions?: TreeActions;
   createRequest?: CreateRequest | null;
 }
@@ -92,6 +98,7 @@ export default function FileTree({
   collapseKey,
   version = 0,
   dirty = NO_DIRTY,
+  live = NO_DIRTY,
   actions,
   createRequest,
 }: FileTreeProps) {
@@ -261,7 +268,10 @@ export default function FileTree({
           const open = entry.kind === "dir" && expanded.has(entry.path);
           const renaming = editing?.mode === "rename" && editing.entry.path === entry.path;
           const modified = entry.kind === "file" ? dirty.has(entry.path) : false;
+          const written = live.has(entry.path);
+          const writtenInside = !written && !open && entry.kind === "dir" && [...live].some((path) => path !== entry.path && isUnder(path, entry.path));
           const classes = ["ide-tree__row", "d-row"];
+          if (written) classes.push("ide-tree__row--live");
           if (entry.ignored) classes.push("ide-tree__row--ignored");
           if (entry.path === activePath) classes.push("ide-tree__row--active");
           if (modified) classes.push("ide-tree__row--dirty");
@@ -298,6 +308,7 @@ export default function FileTree({
                   data-path={entry.path}
                   data-ignored={entry.ignored ? "true" : undefined}
                   data-dirty={modified ? "true" : undefined}
+                  data-live={written || writtenInside ? "true" : undefined}
                   className={classes.join(" ")}
                   style={{ paddingLeft: ROW_PAD + level * INDENT }}
                   title={entry.ignored ? `${entry.path} (ignoré, lecture seule)` : entry.path}
@@ -311,6 +322,9 @@ export default function FileTree({
                   <span className="ide-tree__name">{entry.name}</span>
                   <span className="ide-tree__end">
                     {modified && <span className="ide-tree__dot" aria-label="Non enregistré" />}
+                    {(written || writtenInside) && (
+                      <Bot size={12} className="ide-live-bot" aria-label={written ? "Écrit par un agent" : "Un fichier écrit par un agent à l'intérieur"} />
+                    )}
                     {entry.ignored && <Lock size={11} className="ide-tree__lock" aria-label="Ignoré, lecture seule" />}
                     {actions && (
                       // The menu's clicks stay in the menu: they neither open nor fold the row.

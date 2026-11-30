@@ -7,6 +7,10 @@ import {
   type Entry,
   type FileContent,
   type IdeApi,
+  type LiveBatch,
+  type LiveChange,
+  type LiveFeed,
+  type LiveListener,
   type Listing,
   type NameResults,
   type NewKind,
@@ -43,6 +47,8 @@ export class FakeApi implements IdeApi {
   readonly ignored: string[];
   /** The git state of the changed files, by path. */
   status: Record<string, string> = {};
+  /** The live views the page opened: their listener, the toggle said, closed or not. */
+  readonly feeds: { listener: LiveListener; ignored: boolean[]; closed: boolean }[] = [];
   /** The caps of the searches (the server's: 12 and 200). */
   nameLimit = 12;
   textLimit = 200;
@@ -155,6 +161,36 @@ export class FakeApi implements IdeApi {
     }
     this.dirs.delete(path);
     return Promise.resolve();
+  }
+
+  live(_run: string, showIgnored: boolean, listener: LiveListener): LiveFeed {
+    const feed = { listener, ignored: [showIgnored], closed: false };
+    this.feeds.push(feed);
+    return {
+      showIgnored: (shown) => feed.ignored.push(shown),
+      close: () => {
+        feed.closed = true;
+      },
+    };
+  }
+
+  /** What an agent does on disk, then the batch the watcher publishes: `write`
+   *  a file (created when new), `remove` one. */
+  agent(writes: Record<string, string | null>, at = Date.UTC(2026, 10, 30, 11, 47)): LiveBatch {
+    const changes: LiveChange[] = [];
+    for (const [path, content] of Object.entries(writes)) {
+      const existed = path in this.files;
+      if (content === null) {
+        delete this.files[path];
+        changes.push({ path, change: "removed", kind: null, ignored: this.isIgnored(path) });
+      } else {
+        this.files[path] = { content };
+        changes.push({ path, change: existed ? "modified" : "created", kind: "file", ignored: this.isIgnored(path) });
+      }
+    }
+    const batch: LiveBatch = { run: "r", changes, truncated: false, at };
+    for (const feed of this.feeds) if (!feed.closed) feed.listener.batch(batch);
+    return batch;
   }
 
   /** By name: every letter of the query in order, the name first; the changed files without one. */

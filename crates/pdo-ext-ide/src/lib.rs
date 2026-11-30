@@ -8,12 +8,14 @@
 //! - `workspace`: the tree, one folder at a time, and a file's text and Empreinte;
 //! - `search`: a file by its name (Ctrl+P), the lines that hold a text;
 //! - `access`: who reads the files of a Run, and the refusal on an archived one;
+//! - `live`: the watcher of a worktree open in a page, its batches on `/ws`;
 //! - `http`: the routes; `ui`: the bundle and the icon.
 //!
 //! The core calls `start` (which keeps its Host), then `routes` and `ui`.
 
 pub mod access;
 pub mod http;
+pub mod live;
 pub mod path_guard;
 pub mod search;
 pub mod ui;

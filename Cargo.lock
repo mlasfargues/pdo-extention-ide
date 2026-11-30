@@ -2247,6 +2247,7 @@ dependencies = [
 name = "pdo-ext-ide"
 version = "0.4.0"
 dependencies = [
+ "notify",
  "pdo-extension-api",
  "regex-automata",
  "regex-syntax",

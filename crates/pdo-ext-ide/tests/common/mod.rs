@@ -44,6 +44,8 @@ pub struct FakeHost {
     without_ide_read: Mutex<HashSet<String>>,
     without_write: Mutex<HashSet<String>>,
     asked: Mutex<Vec<(Actor, Operation)>>,
+    /// What the extension published, in order.
+    published: Mutex<Vec<ExtensionEvent>>,
     /// The extension, asked as the core asks every extension.
     extension: OnceLock<Arc<Ide>>,
 }
@@ -82,6 +84,11 @@ impl FakeHost {
     /// an extension of rights).
     pub fn withhold_write(&self, actor: &Actor) {
         self.without_write.lock().unwrap().insert(key(actor));
+    }
+
+    /// The events published so far.
+    pub fn published(&self) -> Vec<ExtensionEvent> {
+        self.published.lock().unwrap().clone()
     }
 
     pub fn asked(&self) -> Vec<(Actor, Operation)> {
@@ -129,7 +136,9 @@ impl Host for FakeHost {
         }
     }
 
-    fn publish(&self, _event: ExtensionEvent) {}
+    fn publish(&self, event: ExtensionEvent) {
+        self.published.lock().unwrap().push(event);
+    }
 
     fn applied(&self, _applied: OperationApplied) {}
 

@@ -300,3 +300,27 @@ export function ConfirmDialog({
     </div>
   );
 }
+
+export function Avatar({ name, kind, title }: { name: string; kind?: string; size?: number; title?: string }) {
+  return <span data-testid="avatar" data-kind={kind} title={title ?? name} />;
+}
+
+/** The sockets the page opened, by path; never connected under Vitest. */
+export const sockets: { path: string; sent: string[]; closed: boolean }[] = [];
+
+export function openProbedSocket(path: string) {
+  const socket = { path, sent: [] as string[], closed: false };
+  sockets.push(socket);
+  return {
+    state: "connexion",
+    send: (data: string) => {
+      socket.sent.push(data);
+      return false;
+    },
+    onMessage: () => () => undefined,
+    onState: () => () => undefined,
+    close: () => {
+      socket.closed = true;
+    },
+  };
+}

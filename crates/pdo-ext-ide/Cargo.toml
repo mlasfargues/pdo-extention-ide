@@ -19,8 +19,11 @@ sha2.workspace = true
 # The full-text search: a pattern, literal or regular, case aside or not.
 regex-automata.workspace = true
 regex-syntax.workspace = true
-# The disk and git are read off the async threads (`spawn_blocking`).
-tokio = { version = "1", features = ["rt"] }
+# The disk and git are read off the async threads (`spawn_blocking`); the
+# live socket pings (`time`, `macros` for its `select!`).
+tokio = { version = "1", features = ["rt", "time", "macros"] }
+# The watcher of a worktree open in a page (IIP-5): the core's major.
+notify.workspace = true
 
 [dev-dependencies]
 tokio.workspace = true

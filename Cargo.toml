@@ -29,6 +29,8 @@ sha2 = "0.10"
 # already carries (`regex` is built on it), with its escaping.
 regex-automata = "0.4"
 regex-syntax = "0.8"
+# The live view of the Écritures d'agent (IIP-5): the watcher the core uses.
+notify = "7"
 tokio = { version = "1", features = ["full"] }
 tower = { version = "0.5", features = ["util"] }
 tempfile = "3"
