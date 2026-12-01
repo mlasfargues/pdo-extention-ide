@@ -176,20 +176,19 @@ Si le core transmet un jour l'`entity` du Run à `run/toolbar`, une seule action
 
 ## Dépendance au core (temporaire)
 
-`Host::run_worktree` (API d'extension 0.38, IIP-2) est sur la branche `integration/IIP-1-ide-lite`
-du core (commit `6ba3ef82`), **pas encore dans un tag**. Le `Cargo.toml` racine déclare le core par
-son tag `v2.97.0` et le remplace par une section `[patch]` vers le clone local de cette branche :
+`Host::run_worktree` (API d'extension 0.38, IIP-2) sort avec la version **2.98.0** du core,
+proposée par [Loulen/prompt-driven-orchestrator#1084](https://github.com/Loulen/prompt-driven-orchestrator/pull/1084)
+et **pas encore taguée**. Le `Cargo.toml` racine déclare le core par son tag `v2.97.0` et le
+remplace par une section `[patch]` vers la branche de cette PR, sur le fork :
 
 ```toml
 [patch."https://github.com/Loulen/prompt-driven-orchestrator"]
-pdo-extension-api = { git = "file:///home/ubuntu/pdo/repos/prompt-driven-orchestrator", branch = "integration/IIP-1-ide-lite" }
-pdo-daemon = { git = "file:///home/ubuntu/pdo/repos/prompt-driven-orchestrator", branch = "integration/IIP-1-ide-lite" }
+pdo-extension-api = { git = "https://github.com/mlasfargues/prompt-driven-orchestrator", branch = "integration/IIP-1-ide-lite" }
+pdo-daemon = { git = "https://github.com/mlasfargues/prompt-driven-orchestrator", branch = "integration/IIP-1-ide-lite" }
 ```
 
-**À remplacer** dès la prochaine release du core : passer le tag de `[workspace.dependencies]` à
-cette release, supprimer la section `[patch]`, puis `cargo update -p pdo-extension-api -p
-pdo-daemon`. Le chemin du `[patch]` est celui de la machine de développement ; ailleurs, le
-changer ou passer par la release.
+**À remplacer** dès que le tag `v2.98.0` existe : passer le tag de `[workspace.dependencies]` à
+`v2.98.0`, supprimer la section `[patch]`, puis `cargo update -p pdo-extension-api -p pdo-daemon`.
 
 ## Le bundle d'UI
 

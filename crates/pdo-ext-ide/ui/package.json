@@ -1,7 +1,7 @@
 {
   "name": "pdo-ext-ide-ui",
   "private": true,
-  "version": "0.6.0",
+  "version": "0.7.0",
   "type": "module",
   "description": "The UI bundle of the ide extension (IDE lite), embedded by crates/pdo-ext-ide/build.rs",
   "scripts": {

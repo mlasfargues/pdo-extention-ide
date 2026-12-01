@@ -2208,8 +2208,8 @@ dependencies = [
 
 [[package]]
 name = "pdo-daemon"
-version = "2.97.0"
-source = "git+file:///home/ubuntu/pdo/repos/prompt-driven-orchestrator?branch=integration%2FIIP-1-ide-lite#6ba3ef82f324e119d6814967e44982bb259b6dd5"
+version = "2.98.0"
+source = "git+https://github.com/mlasfargues/prompt-driven-orchestrator?branch=integration%2FIIP-1-ide-lite#3e1c74cdef415d04fc02f294699fbf8ad6aa571e"
 dependencies = [
  "anyhow",
  "axum",
@@ -2245,7 +2245,7 @@ dependencies = [
 
 [[package]]
 name = "pdo-ext-ide"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "notify",
  "pdo-extension-api",
@@ -2260,8 +2260,8 @@ dependencies = [
 
 [[package]]
 name = "pdo-extension-api"
-version = "0.37.5"
-source = "git+file:///home/ubuntu/pdo/repos/prompt-driven-orchestrator?branch=integration%2FIIP-1-ide-lite#6ba3ef82f324e119d6814967e44982bb259b6dd5"
+version = "0.38.0"
+source = "git+https://github.com/mlasfargues/prompt-driven-orchestrator?branch=integration%2FIIP-1-ide-lite#3e1c74cdef415d04fc02f294699fbf8ad6aa571e"
 dependencies = [
  "axum",
  "serde",
@@ -2271,8 +2271,8 @@ dependencies = [
 
 [[package]]
 name = "pdo-harness"
-version = "2.97.0"
-source = "git+file:///home/ubuntu/pdo/repos/prompt-driven-orchestrator?branch=integration%2FIIP-1-ide-lite#6ba3ef82f324e119d6814967e44982bb259b6dd5"
+version = "2.98.0"
+source = "git+https://github.com/mlasfargues/prompt-driven-orchestrator?branch=integration%2FIIP-1-ide-lite#3e1c74cdef415d04fc02f294699fbf8ad6aa571e"
 dependencies = [
  "aho-corasick",
  "pdo-kernel",
@@ -2287,7 +2287,7 @@ dependencies = [
 
 [[package]]
 name = "pdo-ide-dev"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "pdo-daemon",
  "pdo-ext-ide",
@@ -2296,8 +2296,8 @@ dependencies = [
 
 [[package]]
 name = "pdo-kernel"
-version = "2.97.0"
-source = "git+file:///home/ubuntu/pdo/repos/prompt-driven-orchestrator?branch=integration%2FIIP-1-ide-lite#6ba3ef82f324e119d6814967e44982bb259b6dd5"
+version = "2.98.0"
+source = "git+https://github.com/mlasfargues/prompt-driven-orchestrator?branch=integration%2FIIP-1-ide-lite#3e1c74cdef415d04fc02f294699fbf8ad6aa571e"
 dependencies = [
  "chrono",
  "form_urlencoded",
@@ -2310,8 +2310,8 @@ dependencies = [
 
 [[package]]
 name = "pdo-pipeline"
-version = "2.97.0"
-source = "git+file:///home/ubuntu/pdo/repos/prompt-driven-orchestrator?branch=integration%2FIIP-1-ide-lite#6ba3ef82f324e119d6814967e44982bb259b6dd5"
+version = "2.98.0"
+source = "git+https://github.com/mlasfargues/prompt-driven-orchestrator?branch=integration%2FIIP-1-ide-lite#3e1c74cdef415d04fc02f294699fbf8ad6aa571e"
 dependencies = [
  "anyhow",
  "axum",
@@ -2346,8 +2346,8 @@ dependencies = [
 
 [[package]]
 name = "pdo-platform"
-version = "2.97.0"
-source = "git+file:///home/ubuntu/pdo/repos/prompt-driven-orchestrator?branch=integration%2FIIP-1-ide-lite#6ba3ef82f324e119d6814967e44982bb259b6dd5"
+version = "2.98.0"
+source = "git+https://github.com/mlasfargues/prompt-driven-orchestrator?branch=integration%2FIIP-1-ide-lite#3e1c74cdef415d04fc02f294699fbf8ad6aa571e"
 dependencies = [
  "anyhow",
  "axum",
@@ -2372,8 +2372,8 @@ dependencies = [
 
 [[package]]
 name = "pdo-review"
-version = "2.97.0"
-source = "git+file:///home/ubuntu/pdo/repos/prompt-driven-orchestrator?branch=integration%2FIIP-1-ide-lite#6ba3ef82f324e119d6814967e44982bb259b6dd5"
+version = "2.98.0"
+source = "git+https://github.com/mlasfargues/prompt-driven-orchestrator?branch=integration%2FIIP-1-ide-lite#3e1c74cdef415d04fc02f294699fbf8ad6aa571e"
 dependencies = [
  "anyhow",
  "axum",
@@ -2394,8 +2394,8 @@ dependencies = [
 
 [[package]]
 name = "pdo-run"
-version = "2.97.0"
-source = "git+file:///home/ubuntu/pdo/repos/prompt-driven-orchestrator?branch=integration%2FIIP-1-ide-lite#6ba3ef82f324e119d6814967e44982bb259b6dd5"
+version = "2.98.0"
+source = "git+https://github.com/mlasfargues/prompt-driven-orchestrator?branch=integration%2FIIP-1-ide-lite#3e1c74cdef415d04fc02f294699fbf8ad6aa571e"
 dependencies = [
  "anyhow",
  "axum",
@@ -2429,8 +2429,8 @@ dependencies = [
 
 [[package]]
 name = "pdo-sandbox"
-version = "2.97.0"
-source = "git+file:///home/ubuntu/pdo/repos/prompt-driven-orchestrator?branch=integration%2FIIP-1-ide-lite#6ba3ef82f324e119d6814967e44982bb259b6dd5"
+version = "2.98.0"
+source = "git+https://github.com/mlasfargues/prompt-driven-orchestrator?branch=integration%2FIIP-1-ide-lite#3e1c74cdef415d04fc02f294699fbf8ad6aa571e"
 dependencies = [
  "anyhow",
  "axum",
@@ -2449,8 +2449,8 @@ dependencies = [
 
 [[package]]
 name = "pdo-session"
-version = "2.97.0"
-source = "git+file:///home/ubuntu/pdo/repos/prompt-driven-orchestrator?branch=integration%2FIIP-1-ide-lite#6ba3ef82f324e119d6814967e44982bb259b6dd5"
+version = "2.98.0"
+source = "git+https://github.com/mlasfargues/prompt-driven-orchestrator?branch=integration%2FIIP-1-ide-lite#3e1c74cdef415d04fc02f294699fbf8ad6aa571e"
 dependencies = [
  "anyhow",
  "axum",
@@ -2473,8 +2473,8 @@ dependencies = [
 
 [[package]]
 name = "pdo-settings"
-version = "2.97.0"
-source = "git+file:///home/ubuntu/pdo/repos/prompt-driven-orchestrator?branch=integration%2FIIP-1-ide-lite#6ba3ef82f324e119d6814967e44982bb259b6dd5"
+version = "2.98.0"
+source = "git+https://github.com/mlasfargues/prompt-driven-orchestrator?branch=integration%2FIIP-1-ide-lite#3e1c74cdef415d04fc02f294699fbf8ad6aa571e"
 dependencies = [
  "anyhow",
  "axum",
@@ -2503,8 +2503,8 @@ dependencies = [
 
 [[package]]
 name = "pdo-skill"
-version = "2.97.0"
-source = "git+file:///home/ubuntu/pdo/repos/prompt-driven-orchestrator?branch=integration%2FIIP-1-ide-lite#6ba3ef82f324e119d6814967e44982bb259b6dd5"
+version = "2.98.0"
+source = "git+https://github.com/mlasfargues/prompt-driven-orchestrator?branch=integration%2FIIP-1-ide-lite#3e1c74cdef415d04fc02f294699fbf8ad6aa571e"
 dependencies = [
  "anyhow",
  "axum",
@@ -2527,8 +2527,8 @@ dependencies = [
 
 [[package]]
 name = "pdo-stats"
-version = "2.97.0"
-source = "git+file:///home/ubuntu/pdo/repos/prompt-driven-orchestrator?branch=integration%2FIIP-1-ide-lite#6ba3ef82f324e119d6814967e44982bb259b6dd5"
+version = "2.98.0"
+source = "git+https://github.com/mlasfargues/prompt-driven-orchestrator?branch=integration%2FIIP-1-ide-lite#3e1c74cdef415d04fc02f294699fbf8ad6aa571e"
 dependencies = [
  "anyhow",
  "axum",
@@ -2552,8 +2552,8 @@ dependencies = [
 
 [[package]]
 name = "pdo-telemetry"
-version = "2.97.0"
-source = "git+file:///home/ubuntu/pdo/repos/prompt-driven-orchestrator?branch=integration%2FIIP-1-ide-lite#6ba3ef82f324e119d6814967e44982bb259b6dd5"
+version = "2.98.0"
+source = "git+https://github.com/mlasfargues/prompt-driven-orchestrator?branch=integration%2FIIP-1-ide-lite#3e1c74cdef415d04fc02f294699fbf8ad6aa571e"
 dependencies = [
  "async-trait",
  "axum",
@@ -2577,8 +2577,8 @@ dependencies = [
 
 [[package]]
 name = "pdo-trigger"
-version = "2.97.0"
-source = "git+file:///home/ubuntu/pdo/repos/prompt-driven-orchestrator?branch=integration%2FIIP-1-ide-lite#6ba3ef82f324e119d6814967e44982bb259b6dd5"
+version = "2.98.0"
+source = "git+https://github.com/mlasfargues/prompt-driven-orchestrator?branch=integration%2FIIP-1-ide-lite#3e1c74cdef415d04fc02f294699fbf8ad6aa571e"
 dependencies = [
  "anyhow",
  "axum",
@@ -2607,8 +2607,8 @@ dependencies = [
 
 [[package]]
 name = "pdo-workspace"
-version = "2.97.0"
-source = "git+file:///home/ubuntu/pdo/repos/prompt-driven-orchestrator?branch=integration%2FIIP-1-ide-lite#6ba3ef82f324e119d6814967e44982bb259b6dd5"
+version = "2.98.0"
+source = "git+https://github.com/mlasfargues/prompt-driven-orchestrator?branch=integration%2FIIP-1-ide-lite#3e1c74cdef415d04fc02f294699fbf8ad6aa571e"
 dependencies = [
  "anyhow",
  "axum",

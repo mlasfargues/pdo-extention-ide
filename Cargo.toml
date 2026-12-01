@@ -11,7 +11,7 @@ default-members = ["crates/pdo-ext-ide"]
 
 [workspace.package]
 edition = "2021"
-version = "0.6.0"
+version = "0.7.0"
 license = "MIT"
 publish = false
 
@@ -35,11 +35,11 @@ tokio = { version = "1", features = ["full"] }
 tower = { version = "0.5", features = ["util"] }
 tempfile = "3"
 
-# TEMPORARY (IIP-3): `Host::run_worktree` (extension API 0.38, IIP-2) is on the
-# core's branch `integration/IIP-1-ide-lite` (commit 6ba3ef82), not in a tag
-# yet. Both crates of the core come from the local clone of that branch until
-# the next release of the core: then bump the tag above to it and delete this
+# TEMPORARY (IIP-3): `Host::run_worktree` (extension API 0.38, IIP-2) ships in
+# the core's v2.98.0, proposed by Loulen/prompt-driven-orchestrator#1084 and not
+# tagged yet. Both crates of the core come from that PR's branch, on the fork,
+# until the tag exists: then bump the tag above to `v2.98.0` and delete this
 # whole section (crates/pdo-ext-ide/README.md, « Dépendance au core »).
 [patch."https://github.com/Loulen/prompt-driven-orchestrator"]
-pdo-extension-api = { git = "file:///home/ubuntu/pdo/repos/prompt-driven-orchestrator", branch = "integration/IIP-1-ide-lite" }
-pdo-daemon = { git = "file:///home/ubuntu/pdo/repos/prompt-driven-orchestrator", branch = "integration/IIP-1-ide-lite" }
+pdo-extension-api = { git = "https://github.com/mlasfargues/prompt-driven-orchestrator", branch = "integration/IIP-1-ide-lite" }
+pdo-daemon = { git = "https://github.com/mlasfargues/prompt-driven-orchestrator", branch = "integration/IIP-1-ide-lite" }
