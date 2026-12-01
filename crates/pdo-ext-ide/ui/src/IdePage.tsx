@@ -1,8 +1,11 @@
 // The IDE lite of a Run: the full-window page its toolbar button opens by
 // deep link (`#/ext/ide/topbar/end/<run>`). The core's shell holds the header
 // (« IDE lite › <Run> », the branch, the Node at work) and closes on ✕ or
-// Escape. A 300 px sidebar holds the tree of the worktree; the files open in
-// tabs, coloured by CodeMirror 6, under a path bar and over a status bar.
+// Escape. While a file is not saved, the page poses the shell's Garde de
+// fermeture (IIP-11): every gesture that leaves it (✕, Escape, the top bar,
+// Settings, Stats) first asks « Fermer l'IDE lite sans enregistrer ? ». A
+// 300 px sidebar holds the tree of the worktree; the files open in tabs,
+// coloured by CodeMirror 6, under a path bar and over a status bar.
 // Ctrl+P opens the page's own palette (a file by its name); Ctrl+Shift+F the
 // Recherche panel of the sidebar (IIP-7), whose lines open their file at that
 // line.
@@ -188,6 +191,8 @@ export default function IdePage({ context, shell, api = httpApi }: IdePageProps)
   const [conflict, setConflict] = useState<Conflict | null>(null);
   const [closing, setClosing] = useState<string | null>(null);
   const [leaving, setLeaving] = useState(false);
+  // The answer the shell waits for while « Fermer l'IDE lite sans enregistrer ? » is up.
+  const leaveAnswer = useRef<((closes: boolean) => void) | null>(null);
   const [deleting, setDeleting] = useState<Entry | null>(null);
   const [treeVersion, setTreeVersion] = useState(0);
   const [createRequest, setCreateRequest] = useState<CreateRequest | null>(null);
@@ -561,9 +566,6 @@ export default function IdePage({ context, shell, api = httpApi }: IdePageProps)
     setAgentWrites((before) => withEntry(before, path, { ...write, kept: true }));
   }, []);
 
-  // Ctrl+S saves the tab on screen; Ctrl+W closes it; Escape with files not
-  // saved asks before the shell closes the page (it listens on `window`, after
-  // `document`: a prevented Escape leaves the page open).
   const dialogOpen = conflict !== null || closing !== null || leaving || deleting !== null;
   const find = useCallback((query: string) => api.find(run ?? "", query), [api, run]);
   const search = useCallback((query: string, options: SearchOptions) => api.search(run ?? "", query, options), [api, run]);
@@ -578,9 +580,8 @@ export default function IdePage({ context, shell, api = httpApi }: IdePageProps)
   }, [focusSearch]);
 
   // Ctrl+S saves the tab on screen; Ctrl+W closes it; Ctrl+P opens the
-  // palette, Ctrl+Shift+F the Recherche panel. Escape with files not saved
-  // asks before the shell closes the page (it listens on `window`, after
-  // `document`: a prevented Escape leaves the page open).
+  // palette, Ctrl+Shift+F the Recherche panel. Escape is the shell's: it asks
+  // the close guard below (an open dialog or the palette takes it first).
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const command = (event.ctrlKey || event.metaKey) && !event.altKey;
@@ -601,17 +602,37 @@ export default function IdePage({ context, shell, api = httpApi }: IdePageProps)
         setPalette(false);
         setPanel("search");
         setFocusSearch((count) => count + 1);
-      } else if (event.key === "Escape" && !dialogOpen && !event.defaultPrevented && dirty.size > 0) {
-        event.preventDefault();
-        setLeaving(true);
       }
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [tabs.active, close, save, dialogOpen, dirty]);
+  }, [tabs.active, close, save, dialogOpen]);
+
+  // Leaving the page with files not saved (IIP-11): the shell asks the page's
+  // close guard before any gesture that leaves it, and waits for the answer of
+  // « Fermer l'IDE lite sans enregistrer ? ». No guard while all is saved: the
+  // gesture goes on at once.
+  const hasDirty = dirty.size > 0;
+  const answerLeave = useCallback((closes: boolean) => {
+    const answer = leaveAnswer.current;
+    leaveAnswer.current = null;
+    setLeaving(false);
+    answer?.(closes);
+  }, []);
+  useEffect(() => {
+    if (!hasDirty) return;
+    shell.setCloseGuard(
+      () =>
+        new Promise<boolean>((resolve) => {
+          leaveAnswer.current?.(false);
+          leaveAnswer.current = resolve;
+          setLeaving(true);
+        }),
+    );
+    return () => shell.setCloseGuard(null);
+  }, [shell, hasDirty]);
 
   // Leaving the browser's page with changes not saved: the browser asks.
-  const hasDirty = dirty.size > 0;
   useEffect(() => {
     if (!hasDirty) return;
     const onBeforeUnload = (event: BeforeUnloadEvent) => event.preventDefault();
@@ -934,11 +955,8 @@ export default function IdePage({ context, shell, api = httpApi }: IdePageProps)
           actionLabel="Fermer sans enregistrer"
           cancelLabel="Annuler"
           danger
-          onConfirm={() => {
-            setLeaving(false);
-            shell.close();
-          }}
-          onClose={() => setLeaving(false)}
+          onConfirm={() => answerLeave(true)}
+          onClose={() => answerLeave(false)}
         >
           <ul className="ide-unsaved d-mono" aria-label="Fichiers non enregistrés">
             {[...dirty].map((path) => (

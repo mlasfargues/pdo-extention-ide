@@ -1,8 +1,9 @@
 // What the core hands the bundle (docs/reference/extension-ui.md of the core,
-// « Pages » and « Commands »): the types are not in the shared module's
-// declarations, they are restated here.
-import type { ReactNode } from "react";
-import type { Icon } from "@pdo/extension-ui";
+// « Pages » and « Commands »): the page's `shell` comes from the shared
+// module's declarations (since extension API 0.39); the rest is restated here.
+import type { PageShell } from "@pdo/extension-ui";
+
+export type { CloseGuard, PageShell } from "@pdo/extension-ui";
 
 export interface ExtensionRef {
   id: string;
@@ -25,13 +26,6 @@ export interface LocationContext {
 
 export interface PageContext extends LocationContext {
   path: string;
-}
-
-export interface PageShell {
-  setBreadcrumb(items: string[]): void;
-  setActions(node: ReactNode): void;
-  setTitle(title: string | null, icon?: string | Icon): void;
-  close(): void;
 }
 
 export interface PageProps {

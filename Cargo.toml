@@ -34,3 +34,13 @@ notify = "7"
 tokio = { version = "1", features = ["full"] }
 tower = { version = "0.5", features = ["util"] }
 tempfile = "3"
+
+# TEMPORARY (IIP-15): `shell.setCloseGuard` (extension API 0.39, IIP-14) is on
+# the core's branch `integration/IIP-11-garde-fermeture` (commit d0e3b95c),
+# neither tagged nor pushed yet. Both crates of the core come from the local
+# clone of that branch, pinned to that commit, until the next release of the
+# core: then bump the tag above to it and delete this whole section
+# (crates/pdo-ext-ide/README.md, « Dépendance au core »).
+[patch."https://github.com/Loulen/prompt-driven-orchestrator"]
+pdo-extension-api = { git = "file:///home/ubuntu/pdo/repos/prompt-driven-orchestrator", rev = "d0e3b95caee5163d725f6f8fc1b423bda1f0dfae" }
+pdo-daemon = { git = "file:///home/ubuntu/pdo/repos/prompt-driven-orchestrator", rev = "d0e3b95caee5163d725f6f8fc1b423bda1f0dfae" }
