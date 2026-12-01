@@ -1,7 +1,7 @@
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import { EditorView } from "@codemirror/view";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import IdePage from "./IdePage";
 import { FakeApi, fakeFingerprint } from "./test/fakeApi";
 import { copied, toasts } from "./test/extensionUi";
@@ -21,7 +21,7 @@ const WORKTREE = {
 };
 
 function page(api = new FakeApi(WORKTREE, ["node_modules"])) {
-  const { shell, header } = fakeShell();
+  const { shell, header, closeGuard } = fakeShell();
   render(
     <IdePage
       api={api}
@@ -31,7 +31,7 @@ function page(api = new FakeApi(WORKTREE, ["node_modules"])) {
       shell={shell}
     />,
   );
-  return { api, shell, header };
+  return { api, shell, header, closeGuard };
 }
 
 async function openFile(folder: string, name: RegExp) {
@@ -345,9 +345,9 @@ describe("editing in the IDE lite", () => {
     expect(screen.queryByRole("textbox")).toBeNull();
   });
 
-  it("asks before closing a modified tab, and before leaving the page", async () => {
+  it("asks before closing a modified tab", async () => {
     const api = new FakeApi(structuredClone(WORKTREE), ["node_modules"]);
-    const { shell } = page(api);
+    page(api);
     await openFile("src", /lib\.rs/);
     await waitFor(() => expect(editorLines()[1]).toBe("pub struct Ide;"));
     typeInEditor("// pas enregistré\n");
@@ -356,14 +356,86 @@ describe("editing in the IDE lite", () => {
     const confirm = screen.getByRole("alertdialog", { name: "Fermer lib.rs sans enregistrer ?" });
     await userEvent.click(within(confirm).getByRole("button", { name: "Annuler" }));
     expect(tab(/lib\.rs/)).toBeInTheDocument();
+  });
+});
 
-    // Escape: the page asks, with the files not saved.
-    await userEvent.keyboard("{Escape}");
-    const leave = screen.getByRole("alertdialog", { name: "Fermer l'IDE lite sans enregistrer ?" });
-    expect(within(leave).getByRole("button", { name: "Annuler" })).toBeInTheDocument();
+describe("leaving the IDE lite with files not saved (IIP-11)", () => {
+  /** The guard's answer, while « Fermer l'IDE lite sans enregistrer ? » is up. */
+  async function ask(guard: () => boolean | Promise<boolean>) {
+    let answer!: boolean | Promise<boolean>;
+    act(() => {
+      answer = guard();
+    });
+    const leave = await screen.findByRole("alertdialog", { name: "Fermer l'IDE lite sans enregistrer ?" });
+    return { answer, leave };
+  }
+
+  it("poses the close guard only while a file is not saved", async () => {
+    const api = new FakeApi(structuredClone(WORKTREE), ["node_modules"]);
+    const { closeGuard } = page(api);
+    await openFile("src", /lib\.rs/);
+    await waitFor(() => expect(editorLines()[1]).toBe("pub struct Ide;"));
+    expect(closeGuard.current).toBeNull();
+
+    typeInEditor("// pas enregistré\n");
+    await waitFor(() => expect(closeGuard.current).not.toBeNull());
+
+    await userEvent.keyboard("{Control>}s{/Control}");
+    await waitFor(() => expect(closeGuard.current).toBeNull());
+  });
+
+  it("Annuler keeps the page, its tabs and its changes: the guard answers false", async () => {
+    const api = new FakeApi(structuredClone(WORKTREE), ["node_modules"]);
+    const { shell, closeGuard } = page(api);
+    await openFile("src", /lib\.rs/);
+    await waitFor(() => expect(editorLines()[1]).toBe("pub struct Ide;"));
+    typeInEditor("// pas enregistré\n");
+    await waitFor(() => expect(closeGuard.current).not.toBeNull());
+
+    const { answer, leave } = await ask(closeGuard.current!);
     expect(within(leave).getByRole("list", { name: "Fichiers non enregistrés" })).toHaveTextContent("src/lib.rs");
+    await userEvent.click(within(leave).getByRole("button", { name: "Annuler" }));
+    await expect(answer).resolves.toBe(false);
+
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(tab(/lib\.rs/)).toBeInTheDocument();
+    expect(editorLines()).toContain("// pas enregistré");
+    expect(closeGuard.current).not.toBeNull();
+    expect(shell.close).not.toHaveBeenCalled();
+  });
+
+  it("Fermer sans enregistrer lets the gesture go on: the guard answers true", async () => {
+    const api = new FakeApi(structuredClone(WORKTREE), ["node_modules"]);
+    const { shell, closeGuard } = page(api);
+    await openFile("src", /lib\.rs/);
+    await waitFor(() => expect(editorLines()[1]).toBe("pub struct Ide;"));
+    typeInEditor("// pas enregistré\n");
+    await waitFor(() => expect(closeGuard.current).not.toBeNull());
+
+    const { answer, leave } = await ask(closeGuard.current!);
     await userEvent.click(within(leave).getByRole("button", { name: "Fermer sans enregistrer" }));
-    expect(shell.close).toHaveBeenCalled();
+    await expect(answer).resolves.toBe(true);
+    // The core closes the page (or opens Settings…): the page does not close itself.
+    expect(shell.close).not.toHaveBeenCalled();
+  });
+
+  it("leaves Escape to the shell: the page no longer asks on its own", async () => {
+    const api = new FakeApi(structuredClone(WORKTREE), ["node_modules"]);
+    const { closeGuard } = page(api);
+    await openFile("src", /lib\.rs/);
+    await waitFor(() => expect(editorLines()[1]).toBe("pub struct Ide;"));
+    typeInEditor("// pas enregistré\n");
+    await waitFor(() => expect(closeGuard.current).not.toBeNull());
+
+    const shellSawIt = vi.fn((event: KeyboardEvent) => event.defaultPrevented);
+    window.addEventListener("keydown", shellSawIt);
+    try {
+      await userEvent.keyboard("{Escape}");
+    } finally {
+      window.removeEventListener("keydown", shellSawIt);
+    }
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(shellSawIt).toHaveReturnedWith(false);
   });
 });
 

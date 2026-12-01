@@ -1,7 +1,7 @@
 // The types of the core's shared module `@pdo/extension-ui` (ADR-0081, amendment
 // #32; shared design system, ADR-0091), copied from
 // `frontend/public/shared/pdo-extension-ui.d.ts` at the core pinned in the root
-// Cargo.toml (branch integration/IIP-1-ide-lite, 6ba3ef82). The bundle never
+// Cargo.toml (tag v2.99.0, extension API 0.39). The bundle never
 // embeds it: the core's import map resolves it to the front's module
 // (vite.config.ts, `external`); under Vitest, it is the double of
 // src/test/extensionUi.tsx.
@@ -153,6 +153,38 @@ declare module "@pdo/extension-ui" {
    *  its terminal; a Node the Run does not hold opens the Run alone. Prefix it
    *  with the instance's address (`location.origin`) to copy it. Since 0.23. */
   export function nodeLink(runId: string, nodeId: string, iter?: number | null): string;
+
+  // ---------------------------------------------------------------- pages
+  // What a page (`topbar/start`, `topbar/end`, `settings/page`) may do with the
+  // shell around it: the `shell` of its props. Types only.
+
+  /** A page's Garde de fermeture (since 0.39): asked, and waited for, before any
+   *  gesture of the user that leaves the page; `true` lets it go on, `false`
+   *  keeps the page open. */
+  export type CloseGuard = () => boolean | Promise<boolean>;
+
+  /** An icon of the shell's header: the URL of an SVG the extension serves, or an icon component. */
+  export type PageIcon = string | Icon;
+
+  /** The `shell` a page receives. */
+  export interface PageShell {
+    /** The crumbs after the page's title, in the shell's header. */
+    setBreadcrumb(items: string[]): void;
+    /** The header's title and icon for the route on screen; `null` restores the page's (since 0.20). */
+    setTitle(title: string | null, icon?: PageIcon): void;
+    /** Right-aligned header content, before ✕. */
+    setActions(node: ReactNode): void;
+    /** Close the page at once: its close guard is not asked. */
+    close(): void;
+    /** Pose the page's close guard, or remove it with `null` (since 0.39). The
+     *  core asks it before ✕, Escape, a second click on its top-bar entry,
+     *  opening Settings, Stats or another page; in the Settings, before leaving
+     *  them or another rail entry. The page shows its own confirmation. A guard
+     *  that throws or rejects lets the page close; a gesture made while it
+     *  waits is ignored; it falls when the page unmounts. The browser's Back is
+     *  not guarded. */
+    setCloseGuard(guard: CloseGuard | null): void;
+  }
 
   // ---------------------------------------------------------------- the command field (since 0.18)
   // What a Source de recherche (`type: "search"` at `palette`) exports and

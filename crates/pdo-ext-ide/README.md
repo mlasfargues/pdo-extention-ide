@@ -28,9 +28,13 @@ d'IIP-8.
   et « ● Non enregistré · Ctrl+S » dans la barre d'état. Ctrl+S ou « Enregistrer » sauvegarde avec
   l'Empreinte lue ; si le fichier a changé sur disque entre-temps, la `Modal` « Le fichier a changé
   sur le disque » propose Annuler, « Recharger la version du disque » ou « Écraser avec ma
-  version » (ADR-0003). Fermer un onglet modifié, ou la page par Échap avec des fichiers non
-  enregistrés, demande confirmation (le ✕ du shell, qui appartient au core, ne peut pas être
-  intercepté ; le navigateur demande confirmation avant de quitter la page).
+  version » (ADR-0003). Fermer un onglet modifié demande confirmation. Tant qu'un fichier n'est pas
+  enregistré, la page pose la Garde de fermeture du shell (`shell.setCloseGuard`, IIP-11) : tout
+  geste qui la quitte dans PDO (✕, Échap, second clic sur l'entrée de la barre du haut, ouverture
+  de Settings, de Stats ou d'une autre page) ouvre d'abord « Fermer l'IDE lite sans enregistrer ? »
+  avec la liste des fichiers ; « Annuler » garde tout, « Fermer sans enregistrer » poursuit le
+  geste. Échap ferme d'abord un dialogue ou la palette ouverts. Le Précédent du navigateur n'est
+  pas gardé ; le navigateur demande confirmation avant de quitter ou recharger l'onglet.
 - **Les actions de l'arbre** : menu « ⋯ » au survol de chaque ligne (Nouveau fichier ici et
   Nouveau dossier ici sur un dossier, Renommer avec F2 et un champ en place, Copier le chemin,
   Supprimer avec Suppr et une `ConfirmDialog`) ; « Nouveau fichier » et « Nouveau dossier » à la
@@ -176,8 +180,11 @@ Si le core transmet un jour l'`entity` du Run à `run/toolbar`, une seule action
 
 ## Dépendance au core
 
-Le `Cargo.toml` racine déclare `pdo-extension-api` et `pdo-daemon` par le tag **`v2.98.0`** du core,
-la première release qui publie `Host::run_worktree` (API d'extension 0.38, IIP-2).
+Le `Cargo.toml` racine déclare `pdo-extension-api` et `pdo-daemon` par le tag **`v2.99.0`** du core,
+la première release qui publie `shell.setCloseGuard` (API d'extension 0.39, IIP-14) ;
+`Host::run_worktree` (API 0.38, IIP-2) y est depuis `v2.98.0`. À chaque montée de tag, recopier
+`frontend/public/shared/pdo-extension-ui.d.ts` de ce tag dans `ui/src/pdo-extension-ui.d.ts` (dans
+`declare module "@pdo/extension-ui" { … }`) et mettre son en-tête à jour.
 
 ## Le bundle d'UI
 
