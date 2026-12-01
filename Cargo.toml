@@ -1,0 +1,36 @@
+[workspace]
+resolver = "2"
+# pdo-ide: the PDO extension « IDE lite » (`pdo-ext-ide`, ADR-0001) and the
+# development daemon that composes it with the core (`pdo-ide-dev`, never
+# distributed). acogni-driver composes the extension later, by git dependency.
+members = ["crates/pdo-ext-ide", "crates/pdo-ide-dev"]
+# `cargo test` / `cargo check` at the root build the extension alone: the
+# development daemon compiles the whole core (and embeds its web UI), build it
+# on purpose (`make dev-daemon`).
+default-members = ["crates/pdo-ext-ide"]
+
+[workspace.package]
+edition = "2021"
+version = "0.7.0"
+license = "MIT"
+publish = false
+
+[workspace.dependencies]
+# --- The PDO core, by git ref (ADR-0081 of the core) -------------------------
+# What semver covers: `pdo-extension-api`, and `pdo::main_with` for the
+# development daemon. Same ref for both.
+pdo-extension-api = { git = "https://github.com/Loulen/prompt-driven-orchestrator", tag = "v2.98.0" }
+pdo-daemon = { git = "https://github.com/Loulen/prompt-driven-orchestrator", tag = "v2.98.0" }
+
+# --- Third party: same majors as the core and acogni-driver -------------------
+serde = { version = "1", features = ["derive"] }
+sha2 = "0.10"
+# The full-text search of the IDE lite (IIP-7): the engine the core's tree
+# already carries (`regex` is built on it), with its escaping.
+regex-automata = "0.4"
+regex-syntax = "0.8"
+# The live view of the Écritures d'agent (IIP-5): the watcher the core uses.
+notify = "7"
+tokio = { version = "1", features = ["full"] }
+tower = { version = "0.5", features = ["util"] }
+tempfile = "3"

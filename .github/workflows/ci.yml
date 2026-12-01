@@ -1,0 +1,96 @@
+name: CI
+
+# The checks of `make fast` (lint + tests of pdo-ext-ide and its UI), then the
+# development daemon (core + pdo-ext-ide) built against the core's tag that
+# Cargo.toml declares.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  ui:
+    name: UI
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      # pnpm/action-setup before setup-node: `cache: pnpm` needs the binary.
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: crates/pdo-ext-ide/ui/pnpm-lock.yaml
+
+      - run: make ui-install
+      - run: make lint-ui
+      - run: make test-ui
+
+  rust:
+    name: Rust
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+
+      - uses: Swatinem/rust-cache@v2
+
+      # build.rs of pdo-ext-ide builds the UI bundle with pnpm (ui/node_modules).
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: crates/pdo-ext-ide/ui/pnpm-lock.yaml
+
+      - run: make ui-install
+      - run: make lint-rust
+      - run: make test-rust
+
+  dev-daemon:
+    name: Dev daemon
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - run: make ui-install
+
+      # The core's web UI, embedded by pdo-daemon (a git dependency, without
+      # node_modules): built from a clone of the tag Cargo.toml declares.
+      - name: Build the core's web UI
+        run: |
+          tag=$(grep -oP 'pdo-daemon = \{ git = "[^"]+", tag = "\K[^"]+' Cargo.toml)
+          echo "core tag: $tag"
+          git clone --quiet --depth 1 --branch "$tag" https://github.com/Loulen/prompt-driven-orchestrator "$RUNNER_TEMP/core"
+          cd "$RUNNER_TEMP/core/frontend"
+          pnpm install --frozen-lockfile
+          pnpm run build
+          echo "PDO_FRONTEND_DIST=$RUNNER_TEMP/core/frontend/dist" >> "$GITHUB_ENV"
+
+      - run: cargo build -p pdo-ide-dev

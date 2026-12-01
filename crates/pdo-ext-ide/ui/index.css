@@ -1,0 +1,826 @@
+/* The IDE lite, painted with the core's tokens only (/shared/tokens.css) and
+   its classes d-row, d-bar, d-caps, d-meta, d-mono. Every class is prefixed
+   `ide-`: the sheet is installed in the page's document. */
+
+.ide-page {
+  /* The shell's <main> is a flex row: the page takes all of it, whatever the
+     width of its content (the editor's longest line, an empty state). */
+  display: flex;
+  flex: 1 1 0;
+  width: 100%;
+  min-width: 0;
+  height: 100%;
+  min-height: 0;
+  background: var(--surface-0);
+  color: var(--text);
+  font-family: var(--font-ui);
+}
+.ide-page--blocked {
+  align-items: flex-start;
+  justify-content: center;
+  padding: 24px;
+}
+
+.ide-header {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* The sidebar: 300 px, surface 1. */
+.ide-side {
+  display: flex;
+  flex-direction: column;
+  width: 300px;
+  flex: none;
+  min-height: 0;
+  background: var(--surface-1);
+  border-right: 1px solid var(--line);
+}
+.ide-side__tabs {
+  border-bottom: 1px solid var(--line-soft);
+}
+.ide-side__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 4px 0 8px;
+}
+.ide-side__actions {
+  display: inline-flex;
+  gap: 2px;
+}
+
+/* The tree: 24 px rows, 12 px of indentation per level. */
+.ide-tree {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 2px 0 8px;
+  font-size: var(--fs-sm);
+}
+.ide-tree__row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding-right: 8px;
+  cursor: pointer;
+  white-space: nowrap;
+  color: var(--text);
+  outline: none;
+}
+.ide-tree__row:hover {
+  background: var(--hover);
+}
+.ide-tree__row:focus-visible {
+  box-shadow: inset 0 0 0 1px var(--focus-ring);
+}
+.ide-tree__row--active {
+  background: var(--selected);
+  box-shadow: inset 2px 0 0 var(--primary);
+}
+.ide-tree__row--ignored {
+  font-style: italic;
+  color: var(--text-3);
+}
+.ide-tree__chevron {
+  display: inline-grid;
+  place-items: center;
+  width: 12px;
+  flex: none;
+  color: var(--text-3);
+}
+.ide-tree__icon {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  color: var(--text-2);
+}
+.ide-tree__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ide-tree__lock {
+  flex: none;
+  margin-left: auto;
+  color: var(--text-3);
+}
+.ide-tree__note {
+  height: 24px;
+  display: flex;
+  align-items: center;
+  padding: 0 8px;
+}
+.ide-tree__note--error {
+  color: var(--color-st-failed);
+  font-size: var(--fs-xs);
+}
+
+/* The editor's column. */
+.ide-main {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+/* The editor's tabs: a --primary rule on top of the active one; ✕ on hover
+   and on the active one. */
+.ide-tabs {
+  display: flex;
+  flex: none;
+  overflow-x: auto;
+  background: var(--surface-1);
+  border-bottom: 1px solid var(--line);
+}
+.ide-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 6px 0 12px;
+  border-right: 1px solid var(--line-soft);
+  border-top: 2px solid transparent;
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  cursor: pointer;
+  white-space: nowrap;
+  outline: none;
+}
+.ide-tab:hover {
+  background: var(--hover);
+}
+.ide-tab:focus-visible {
+  box-shadow: inset 0 0 0 1px var(--focus-ring);
+}
+.ide-tab--active {
+  background: var(--surface-0);
+  border-top-color: var(--primary);
+  color: var(--text);
+}
+.ide-tab__icon,
+.ide-tab__lock {
+  color: var(--text-3);
+}
+.ide-tab__close {
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-ui);
+  background: transparent;
+  color: var(--text-3);
+  cursor: pointer;
+  visibility: hidden;
+}
+.ide-tab:hover .ide-tab__close,
+.ide-tab--active .ide-tab__close {
+  visibility: visible;
+}
+.ide-tab__close:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+/* The path bar above the editor. */
+.ide-pathbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex: none;
+  padding: 0 8px 0 12px;
+  border-bottom: 1px solid var(--line-soft);
+}
+.ide-pathbar__crumbs {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+}
+.ide-pathbar__sep {
+  margin: 0 6px;
+  color: var(--text-3);
+}
+.ide-pathbar__file {
+  color: var(--text);
+  font-weight: var(--w-strong);
+}
+
+.ide-editor {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--surface-0);
+}
+.ide-editor--empty,
+.ide-editor__state {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  padding: 24px;
+}
+.ide-code {
+  height: 100%;
+}
+
+/* The status bar. */
+.ide-status {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex: none;
+  height: var(--h-statusbar);
+  padding: 0 12px;
+  border-top: 1px solid var(--line);
+  background: var(--surface-1);
+}
+.ide-status__end {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+}
+
+/* Edition (IIP-4). A file modified and not saved: a dot in its tab (the ✕
+   back on hover), in the tree, and in the status bar. */
+.ide-tab__dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--text-2);
+}
+.ide-tab--dirty .ide-tab__close {
+  visibility: visible;
+}
+.ide-tab--dirty .ide-tab__x {
+  display: none;
+}
+.ide-tab--dirty:hover .ide-tab__dot,
+.ide-tab--dirty .ide-tab__close:focus-visible .ide-tab__dot {
+  display: none;
+}
+.ide-tab--dirty:hover .ide-tab__x {
+  display: inline;
+}
+
+.ide-tree__end {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  margin-left: auto;
+}
+.ide-tree__end .ide-tree__lock {
+  margin-left: 0;
+}
+.ide-tree__dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--text-2);
+}
+/* The « ⋯ » of a row: on hover, on focus, and while its menu is open. */
+.ide-tree__menu {
+  display: inline-flex;
+}
+.ide-tree__more {
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-ui);
+  background: transparent;
+  color: var(--text-3);
+  cursor: pointer;
+  visibility: hidden;
+}
+.ide-tree__row:hover .ide-tree__more,
+.ide-tree__row:focus-visible .ide-tree__more,
+.ide-tree__row:focus-within .ide-tree__more,
+.ide-tree__more--open {
+  visibility: visible;
+}
+.ide-tree__more:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+.ide-tree__row--editing {
+  position: relative;
+  cursor: default;
+}
+.ide-tree__row--editing:hover {
+  background: transparent;
+}
+.ide-tree__field {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+}
+.ide-tree__problem {
+  position: absolute;
+  margin-top: 22px;
+  padding: 2px 6px;
+  background: var(--surface-2, var(--surface-1));
+  border: 1px solid var(--color-st-failed);
+  color: var(--color-st-failed);
+  font-size: var(--fs-xs);
+  z-index: 1;
+}
+
+.ide-pathbar__actions {
+  display: inline-flex;
+  gap: 2px;
+}
+
+/* The read-only banner, between the path bar and the editor. */
+.ide-banner {
+  flex: none;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.ide-status__end--dirty {
+  color: var(--text);
+}
+.ide-status__dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--text-2);
+}
+
+.ide-conflict__text {
+  margin: 0;
+  line-height: 1.6;
+}
+.ide-unsaved {
+  margin: 8px 0 0;
+  padding-left: 16px;
+  font-size: var(--fs-xs);
+}
+/* A panel of the sidebar (Fichiers, Recherche): the rest of its height. */
+.ide-side__panel {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+.ide-side__panel[hidden] {
+  display: none;
+}
+
+/* The line a search result opened, highlighted. */
+.ide-code .ide-code__target {
+  background: color-mix(in oklch, var(--primary) 14%, transparent);
+}
+
+/* The git state of a file: one letter, coloured as the status tones. */
+.ide-git {
+  flex: none;
+  margin-left: auto;
+  padding-left: 8px;
+  font-family: var(--font-code);
+  font-size: var(--fs-xs);
+  font-weight: var(--w-strong);
+  color: var(--text-3);
+}
+.ide-git--M,
+.ide-git--R,
+.ide-git--C {
+  color: var(--color-st-await);
+}
+.ide-git--A,
+.ide-git--U {
+  color: var(--color-st-done);
+}
+.ide-git--D {
+  color: var(--color-st-failed);
+}
+
+/* The Ctrl+P palette: 600 px, centred under the header, over the scrim. */
+.ide-palette__scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  padding-top: 84px;
+  background: var(--scrim);
+}
+.ide-palette {
+  display: flex;
+  flex-direction: column;
+  width: min(600px, calc(100vw - 32px));
+  max-height: min(520px, calc(100vh - 120px));
+  background: var(--surface-1);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-pop);
+  box-shadow: var(--shadow);
+  overflow: hidden;
+  font-family: var(--font-ui);
+  color: var(--text);
+}
+.ide-palette__field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--line);
+}
+.ide-palette__glass {
+  flex: none;
+  color: var(--text-3);
+}
+.ide-palette__input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-sm);
+}
+.ide-palette__input::placeholder {
+  color: var(--text-3);
+}
+.ide-palette__section {
+  padding: 8px 6px 4px;
+}
+.ide-palette__list {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 0 0 4px;
+  overflow: auto;
+  list-style: none;
+}
+.ide-palette__row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 24px;
+  padding: 0 12px 0 10px;
+  border-left: 2px solid transparent;
+  cursor: pointer;
+  white-space: nowrap;
+  font-size: var(--fs-sm);
+}
+.ide-palette__row--selected {
+  background: var(--selected);
+  border-left-color: var(--primary);
+}
+.ide-palette__icon {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  color: var(--text-2);
+}
+.ide-palette__name {
+  flex: none;
+  font-weight: var(--w-medium);
+}
+.ide-palette__dir {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+}
+.ide-palette__empty {
+  padding: 12px;
+}
+.ide-palette__foot {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 28px;
+  padding: 0 12px;
+  border-top: 1px solid var(--line);
+}
+.ide-palette__foot > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.ide-palette__more {
+  margin-left: auto;
+}
+
+/* The Recherche panel. */
+.ide-search {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+.ide-search__field {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 8px 4px 8px 8px;
+}
+.ide-search__field > :first-child {
+  flex: 1;
+  min-width: 0;
+  margin-right: 4px;
+}
+.ide-search__state {
+  padding: 16px 8px;
+}
+.ide-search__results {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding-bottom: 8px;
+}
+.ide-search__summary {
+  padding: 0 8px 6px;
+}
+.ide-search__banner {
+  padding: 0 8px 6px;
+}
+.ide-search__groups,
+.ide-search__groups ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ide-search__file {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 8px;
+  white-space: nowrap;
+  font-size: var(--fs-sm);
+}
+.ide-search__icon {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  color: var(--text-2);
+}
+.ide-search__name {
+  flex: none;
+  font-weight: var(--w-medium);
+}
+.ide-search__dir {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+}
+.ide-search__count {
+  flex: none;
+  margin-left: auto;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+}
+.ide-search__line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 22px;
+  padding: 0 8px 0 28px;
+  border: none;
+  background: transparent;
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.ide-search__line:hover {
+  background: var(--hover);
+}
+.ide-search__line:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 1px var(--focus-ring);
+}
+.ide-search__number {
+  flex: none;
+  min-width: 24px;
+  text-align: right;
+  color: var(--text-3);
+}
+.ide-search__text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ide-search__hit {
+  background: color-mix(in oklch, var(--primary) 28%, transparent);
+  color: var(--text);
+  border-radius: 2px;
+}
+
+/* The git marker in the tree (IIP-6): the letter after the row's name, the
+   name in the marker's colour. */
+.ide-tree__end .ide-git,
+.ide-commit__end .ide-git {
+  margin-left: 0;
+  padding-left: 0;
+  width: 10px;
+  font-size: 10px;
+  text-align: center;
+}
+.ide-git-name--M,
+.ide-git-name--R,
+.ide-git-name--C {
+  color: var(--color-st-await);
+}
+.ide-git-name--A,
+.ide-git-name--U {
+  color: var(--color-st-done);
+}
+.ide-git-name--D {
+  color: var(--color-st-failed);
+}
+
+/* The Commit panel: the changed files to check, then the form at the bottom. */
+.ide-commit {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+.ide-commit__head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px;
+}
+.ide-commit__empty {
+  padding: 16px 8px;
+}
+.ide-commit__list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ide-commit__row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 8px;
+  white-space: nowrap;
+}
+.ide-commit__row:hover {
+  background: var(--hover);
+}
+.ide-commit__icon {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  color: var(--text-3);
+}
+.ide-commit__name {
+  flex: none;
+  max-width: 50%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  cursor: pointer;
+}
+.ide-commit__name:hover:not(:disabled) {
+  text-decoration: underline;
+}
+.ide-commit__name--deleted {
+  text-decoration: line-through;
+  cursor: default;
+}
+.ide-commit__dir {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ide-commit__end {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  margin-left: auto;
+}
+.ide-commit__form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border-top: 1px solid var(--line-soft);
+}
+.ide-commit__message {
+  min-height: 56px;
+  resize: vertical;
+}
+.ide-commit__author {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.ide-commit__submit {
+  justify-content: center;
+  width: 100%;
+}
+.ide-commit__note {
+  margin: 0;
+}
+.ide-commit__last {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  min-width: 0;
+}
+.ide-commit__last-message {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* The live view of the Écritures d'agent (IIP-5): a robot in the running
+   status colour that pulses, a flash of the row or of the text reloaded. */
+@keyframes ide-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+@keyframes ide-flash {
+  from {
+    background: color-mix(in srgb, var(--color-st-running) 22%, transparent);
+  }
+  to {
+    background: transparent;
+  }
+}
+.ide-live-bot {
+  flex: none;
+  color: var(--color-st-running);
+  animation: ide-pulse 1.2s ease-in-out infinite;
+}
+.ide-tree__row--live {
+  animation: ide-flash 1.6s ease-out;
+}
+.ide-live {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+  animation: ide-pulse 1.2s ease-in-out infinite;
+}
+.ide-tab--gone .ide-tab__name {
+  text-decoration: line-through;
+  color: var(--text-3);
+}
+.ide-pathbar__note {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  padding: 0 8px;
+  color: var(--color-st-running);
+  white-space: nowrap;
+}
+.ide-editor__flash {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  animation: ide-flash 1.6s ease-out forwards;
+}
+.ide-banner__actions {
+  display: inline-flex;
+  gap: 6px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ide-live-bot,
+  .ide-live,
+  .ide-tree__row--live,
+  .ide-editor__flash {
+    animation: none;
+  }
+}

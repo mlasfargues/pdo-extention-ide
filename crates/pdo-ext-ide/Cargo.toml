@@ -1,0 +1,31 @@
+[package]
+# The « IDE lite » extension (id `ide`): the files of a Run's worktree, in a
+# full-window page opened from the Run's toolbar (IIP-1, ADR-0001).
+name = "pdo-ext-ide"
+description = "PDO extension « IDE lite »: the files of a Run's worktree, in the browser"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+# The UI bundle is embedded at compile time: see build.rs (IDE_UI_DIST, or a
+# local build of ui/ when its dependencies are installed).
+build = "build.rs"
+
+[dependencies]
+pdo-extension-api.workspace = true
+serde.workspace = true
+# The Empreinte of a file: the SHA-256 of its bytes.
+sha2.workspace = true
+# The full-text search: a pattern, literal or regular, case aside or not.
+regex-automata.workspace = true
+regex-syntax.workspace = true
+# The disk and git are read off the async threads (`spawn_blocking`); the
+# live socket pings (`time`, `macros` for its `select!`).
+tokio = { version = "1", features = ["rt", "time", "macros"] }
+# The watcher of a worktree open in a page (IIP-5): the core's major.
+notify.workspace = true
+
+[dev-dependencies]
+tokio.workspace = true
+tower.workspace = true
+tempfile.workspace = true
