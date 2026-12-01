@@ -1,8 +1,7 @@
 // The types of the core's shared module `@pdo/extension-ui` (ADR-0081, amendment
 // #32; shared design system, ADR-0091), copied from
 // `frontend/public/shared/pdo-extension-ui.d.ts` at the core pinned in the root
-// Cargo.toml (TEMPORARY [patch]: branch integration/IIP-11-garde-fermeture,
-// core 2.99.0, extension API 0.39). The bundle never
+// Cargo.toml (tag v2.99.0, extension API 0.39). The bundle never
 // embeds it: the core's import map resolves it to the front's module
 // (vite.config.ts, `external`); under Vitest, it is the double of
 // src/test/extensionUi.tsx.

@@ -19,8 +19,8 @@ publish = false
 # --- The PDO core, by git ref (ADR-0081 of the core) -------------------------
 # What semver covers: `pdo-extension-api`, and `pdo::main_with` for the
 # development daemon. Same ref for both.
-pdo-extension-api = { git = "https://github.com/Loulen/prompt-driven-orchestrator", tag = "v2.98.0" }
-pdo-daemon = { git = "https://github.com/Loulen/prompt-driven-orchestrator", tag = "v2.98.0" }
+pdo-extension-api = { git = "https://github.com/Loulen/prompt-driven-orchestrator", tag = "v2.99.0" }
+pdo-daemon = { git = "https://github.com/Loulen/prompt-driven-orchestrator", tag = "v2.99.0" }
 
 # --- Third party: same majors as the core and acogni-driver -------------------
 serde = { version = "1", features = ["derive"] }
@@ -34,13 +34,3 @@ notify = "7"
 tokio = { version = "1", features = ["full"] }
 tower = { version = "0.5", features = ["util"] }
 tempfile = "3"
-
-# TEMPORARY (IIP-15): `shell.setCloseGuard` (extension API 0.39, IIP-14) ships
-# in the core's v2.99.0, proposed by Loulen/prompt-driven-orchestrator's PR of
-# `integration/IIP-11-garde-fermeture` and not tagged yet. Both crates of the
-# core come from that PR's branch, on the fork, until the tag exists: then bump
-# the tag above to `v2.99.0` and delete this whole section
-# (crates/pdo-ext-ide/README.md, « Dépendance au core »).
-[patch."https://github.com/Loulen/prompt-driven-orchestrator"]
-pdo-extension-api = { git = "https://github.com/mlasfargues/prompt-driven-orchestrator", branch = "integration/IIP-11-garde-fermeture" }
-pdo-daemon = { git = "https://github.com/mlasfargues/prompt-driven-orchestrator", branch = "integration/IIP-11-garde-fermeture" }

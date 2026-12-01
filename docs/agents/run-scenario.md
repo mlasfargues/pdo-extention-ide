@@ -1,7 +1,7 @@
 # Jouer un Feature Path de l'IDE lite
 
 Le FP d'un ticket IIP se joue sur le **daemon de dev** de pdo-ide (`crates/pdo-ide-dev`) : le core
-de la branche `integration/IIP-11-garde-fermeture` (core 2.99.0, `[patch]` temporaire de IIP-15 ; d'ordinaire, le tag de `Cargo.toml`) composé avec `pdo-ext-ide` seule, sans iam ni pm. Les
+du tag `v2.99.0` composé avec `pdo-ext-ide` seule, sans iam ni pm. Les
 droits par Rôle ne s'y voient pas (tout Actor est l'opérateur local) : ils sont couverts par les
 tests Rust des routes (`crates/pdo-ext-ide/tests/rights.rs`).
 
@@ -13,7 +13,7 @@ make dev-daemon      # le frontend du core (une fois par commit du core), puis t
 ```
 
 `make dev-daemon` construit le frontend du core dans `~/.cache/pdo-ide/core-<sha>` (clone du dépôt
-local du core, à la branche `CORE_BRANCH` du `Makefile`) et le donne au build par `PDO_FRONTEND_DIST`.
+local du core, au tag `v2.99.0`) et le donne au build par `PDO_FRONTEND_DIST`.
 
 ## 2. Lancer un daemon jetable, jamais celui de l'utilisateur
 

@@ -178,29 +178,13 @@ donc pas savoir, dans son `authorize`, de quel Run il s'agit. D'où deux actions
 
 Si le core transmet un jour l'`entity` du Run à `run/toolbar`, une seule action suffira.
 
-## Dépendance au core (temporaire)
+## Dépendance au core
 
-Le `Cargo.toml` racine déclare `pdo-extension-api` et `pdo-daemon` par le tag **`v2.98.0`** du core,
-la première release qui publie `Host::run_worktree` (API d'extension 0.38, IIP-2).
-
-La Garde de fermeture (`shell.setCloseGuard`, API d'extension 0.39, IIP-14) sort dans la release
-**2.99.0** du core, proposée par la PR de la branche `integration/IIP-11-garde-fermeture` du fork
-vers `Loulen/prompt-driven-orchestrator`, **pas encore taguée**. En attendant le tag, une section
-`[patch]` prend les deux crates du core sur cette branche du fork :
-
-```toml
-[patch."https://github.com/Loulen/prompt-driven-orchestrator"]
-pdo-extension-api = { git = "https://github.com/mlasfargues/prompt-driven-orchestrator", branch = "integration/IIP-11-garde-fermeture" }
-pdo-daemon = { git = "https://github.com/mlasfargues/prompt-driven-orchestrator", branch = "integration/IIP-11-garde-fermeture" }
-```
-
-Le `Makefile` construit le frontend du core sur la même branche (`CORE_BRANCH`, clone local).
-
-**À remplacer** dès que le tag `v2.99.0` existe : passer le tag de `[workspace.dependencies]` à
-`v2.99.0`, supprimer la section `[patch]`, remettre `CORE_BRANCH` du `Makefile` sur ce tag,
-puis `cargo update -p pdo-extension-api -p pdo-daemon`. Recopier aussi
-`frontend/public/shared/pdo-extension-ui.d.ts` de ce tag dans `ui/src/pdo-extension-ui.d.ts`
-(dans `declare module "@pdo/extension-ui" { … }`) et mettre son en-tête à jour.
+Le `Cargo.toml` racine déclare `pdo-extension-api` et `pdo-daemon` par le tag **`v2.99.0`** du core,
+la première release qui publie `shell.setCloseGuard` (API d'extension 0.39, IIP-14) ;
+`Host::run_worktree` (API 0.38, IIP-2) y est depuis `v2.98.0`. À chaque montée de tag, recopier
+`frontend/public/shared/pdo-extension-ui.d.ts` de ce tag dans `ui/src/pdo-extension-ui.d.ts` (dans
+`declare module "@pdo/extension-ui" { … }`) et mettre son en-tête à jour.
 
 ## Le bundle d'UI
 
