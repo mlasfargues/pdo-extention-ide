@@ -28,5 +28,6 @@ _Avoid_: sauvegarde (une sauvegarde écrit le fichier, elle ne commite pas)
 ## Intent
 
 - L'humain peut toujours éditer, même pendant qu'un Node tourne : l'IDE prévient des conflits, il ne verrouille pas (ADR-0003).
+- Quitter l'IDE lite avec des fichiers non enregistrés demande toujours confirmation, quel que soit le geste dans PDO (✕, Échap, barre du haut, autre surface), en listant ces fichiers ; seul le Précédent du navigateur y échappe. Confirmer « Fermer sans enregistrer » poursuit le geste interrompu.
 - L'IDE lite ne commite jamais à la place des agents : rien n'entre dans un Commit IDE sans avoir été coché.
 - Pas de diff dans l'IDE lite : la page Review du core reste l'outil de relecture.
