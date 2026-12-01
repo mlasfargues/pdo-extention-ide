@@ -183,22 +183,21 @@ Si le core transmet un jour l'`entity` du Run à `run/toolbar`, une seule action
 Le `Cargo.toml` racine déclare `pdo-extension-api` et `pdo-daemon` par le tag **`v2.98.0`** du core,
 la première release qui publie `Host::run_worktree` (API d'extension 0.38, IIP-2).
 
-La Garde de fermeture (`shell.setCloseGuard`, API d'extension 0.39, IIP-14) est sur la branche
-`integration/IIP-11-garde-fermeture` du core (commit `d0e3b95c`), **ni taguée ni poussée**. Pendant
-IIP-11, une section `[patch]` remplace les deux crates du core par ce commit du clone local :
+La Garde de fermeture (`shell.setCloseGuard`, API d'extension 0.39, IIP-14) sort dans la release
+**2.99.0** du core, proposée par la PR de la branche `integration/IIP-11-garde-fermeture` du fork
+vers `Loulen/prompt-driven-orchestrator`, **pas encore taguée**. En attendant le tag, une section
+`[patch]` prend les deux crates du core sur cette branche du fork :
 
 ```toml
 [patch."https://github.com/Loulen/prompt-driven-orchestrator"]
-pdo-extension-api = { git = "file:///home/ubuntu/pdo/repos/prompt-driven-orchestrator", rev = "d0e3b95caee5163d725f6f8fc1b423bda1f0dfae" }
-pdo-daemon = { git = "file:///home/ubuntu/pdo/repos/prompt-driven-orchestrator", rev = "d0e3b95caee5163d725f6f8fc1b423bda1f0dfae" }
+pdo-extension-api = { git = "https://github.com/mlasfargues/prompt-driven-orchestrator", branch = "integration/IIP-11-garde-fermeture" }
+pdo-daemon = { git = "https://github.com/mlasfargues/prompt-driven-orchestrator", branch = "integration/IIP-11-garde-fermeture" }
 ```
 
-Le `Makefile` construit le frontend du core sur la même branche (`CORE_BRANCH`). Le chemin du
-`[patch]` est celui de la machine de développement : ailleurs (la CI comprise), le build Rust
-échoue tant que la section est là.
+Le `Makefile` construit le frontend du core sur la même branche (`CORE_BRANCH`, clone local).
 
-**À remplacer** dès la prochaine release du core : passer le tag de `[workspace.dependencies]` à
-cette release, supprimer la section `[patch]`, remettre `CORE_BRANCH` du `Makefile` sur ce tag,
+**À remplacer** dès que le tag `v2.99.0` existe : passer le tag de `[workspace.dependencies]` à
+`v2.99.0`, supprimer la section `[patch]`, remettre `CORE_BRANCH` du `Makefile` sur ce tag,
 puis `cargo update -p pdo-extension-api -p pdo-daemon`. Recopier aussi
 `frontend/public/shared/pdo-extension-ui.d.ts` de ce tag dans `ui/src/pdo-extension-ui.d.ts`
 (dans `declare module "@pdo/extension-ui" { … }`) et mettre son en-tête à jour.

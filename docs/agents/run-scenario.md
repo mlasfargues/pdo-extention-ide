@@ -1,7 +1,7 @@
 # Jouer un Feature Path de l'IDE lite
 
 Le FP d'un ticket IIP se joue sur le **daemon de dev** de pdo-ide (`crates/pdo-ide-dev`) : le core
-de la branche `integration/IIP-11-garde-fermeture` (commit `d0e3b95c`, `[patch]` temporaire de IIP-15 ; d'ordinaire, le tag de `Cargo.toml`) composé avec `pdo-ext-ide` seule, sans iam ni pm. Les
+de la branche `integration/IIP-11-garde-fermeture` (core 2.99.0, `[patch]` temporaire de IIP-15 ; d'ordinaire, le tag de `Cargo.toml`) composé avec `pdo-ext-ide` seule, sans iam ni pm. Les
 droits par Rôle ne s'y voient pas (tout Actor est l'opérateur local) : ils sont couverts par les
 tests Rust des routes (`crates/pdo-ext-ide/tests/rights.rs`).
 

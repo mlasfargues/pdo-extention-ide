@@ -35,12 +35,12 @@ tokio = { version = "1", features = ["full"] }
 tower = { version = "0.5", features = ["util"] }
 tempfile = "3"
 
-# TEMPORARY (IIP-15): `shell.setCloseGuard` (extension API 0.39, IIP-14) is on
-# the core's branch `integration/IIP-11-garde-fermeture` (commit d0e3b95c),
-# neither tagged nor pushed yet. Both crates of the core come from the local
-# clone of that branch, pinned to that commit, until the next release of the
-# core: then bump the tag above to it and delete this whole section
+# TEMPORARY (IIP-15): `shell.setCloseGuard` (extension API 0.39, IIP-14) ships
+# in the core's v2.99.0, proposed by Loulen/prompt-driven-orchestrator's PR of
+# `integration/IIP-11-garde-fermeture` and not tagged yet. Both crates of the
+# core come from that PR's branch, on the fork, until the tag exists: then bump
+# the tag above to `v2.99.0` and delete this whole section
 # (crates/pdo-ext-ide/README.md, « Dépendance au core »).
 [patch."https://github.com/Loulen/prompt-driven-orchestrator"]
-pdo-extension-api = { git = "file:///home/ubuntu/pdo/repos/prompt-driven-orchestrator", rev = "d0e3b95caee5163d725f6f8fc1b423bda1f0dfae" }
-pdo-daemon = { git = "file:///home/ubuntu/pdo/repos/prompt-driven-orchestrator", rev = "d0e3b95caee5163d725f6f8fc1b423bda1f0dfae" }
+pdo-extension-api = { git = "https://github.com/mlasfargues/prompt-driven-orchestrator", branch = "integration/IIP-11-garde-fermeture" }
+pdo-daemon = { git = "https://github.com/mlasfargues/prompt-driven-orchestrator", branch = "integration/IIP-11-garde-fermeture" }

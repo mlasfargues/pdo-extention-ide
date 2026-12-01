@@ -5,8 +5,8 @@ SHELL := /usr/bin/env bash
 UI := crates/pdo-ext-ide/ui
 
 # The core the workspace builds against: the local clone of the core, at the
-# branch of the TEMPORARY [patch] of Cargo.toml (IIP-15, commit d0e3b95c; back
-# to the core's next tag with it, see crates/pdo-ext-ide/README.md).
+# branch of the TEMPORARY [patch] of Cargo.toml (IIP-15, core 2.99.0; back to
+# the tag v2.99.0 once it exists, see crates/pdo-ext-ide/README.md).
 CORE_REPO ?= /home/ubuntu/pdo/repos/prompt-driven-orchestrator
 CORE_BRANCH ?= integration/IIP-11-garde-fermeture
 CORE_SHA := $(shell git -C "$(CORE_REPO)" rev-parse --short "$(CORE_BRANCH)^{commit}" 2>/dev/null)
