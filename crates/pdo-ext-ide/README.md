@@ -174,21 +174,10 @@ donc pas savoir, dans son `authorize`, de quel Run il s'agit. D'où deux actions
 
 Si le core transmet un jour l'`entity` du Run à `run/toolbar`, une seule action suffira.
 
-## Dépendance au core (temporaire)
+## Dépendance au core
 
-`Host::run_worktree` (API d'extension 0.38, IIP-2) sort avec la version **2.98.0** du core,
-proposée par [Loulen/prompt-driven-orchestrator#1084](https://github.com/Loulen/prompt-driven-orchestrator/pull/1084)
-et **pas encore taguée**. Le `Cargo.toml` racine déclare le core par son tag `v2.97.0` et le
-remplace par une section `[patch]` vers la branche de cette PR, sur le fork :
-
-```toml
-[patch."https://github.com/Loulen/prompt-driven-orchestrator"]
-pdo-extension-api = { git = "https://github.com/mlasfargues/prompt-driven-orchestrator", branch = "integration/IIP-1-ide-lite" }
-pdo-daemon = { git = "https://github.com/mlasfargues/prompt-driven-orchestrator", branch = "integration/IIP-1-ide-lite" }
-```
-
-**À remplacer** dès que le tag `v2.98.0` existe : passer le tag de `[workspace.dependencies]` à
-`v2.98.0`, supprimer la section `[patch]`, puis `cargo update -p pdo-extension-api -p pdo-daemon`.
+Le `Cargo.toml` racine déclare `pdo-extension-api` et `pdo-daemon` par le tag **`v2.98.0`** du core,
+la première release qui publie `Host::run_worktree` (API d'extension 0.38, IIP-2).
 
 ## Le bundle d'UI
 

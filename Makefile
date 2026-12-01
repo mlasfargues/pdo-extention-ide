@@ -4,17 +4,17 @@ SHELL := /usr/bin/env bash
 
 UI := crates/pdo-ext-ide/ui
 
-# The core the workspace builds against: the local clone and branch of the
-# TEMPORARY [patch] of Cargo.toml (see crates/pdo-ext-ide/README.md).
+# The core the workspace builds against: the local clone of the core, at the
+# tag of Cargo.toml (see crates/pdo-ext-ide/README.md).
 CORE_REPO ?= /home/ubuntu/pdo/repos/prompt-driven-orchestrator
-CORE_BRANCH ?= integration/IIP-1-ide-lite
-CORE_SHA := $(shell git -C "$(CORE_REPO)" rev-parse --short "$(CORE_BRANCH)" 2>/dev/null)
+CORE_BRANCH ?= v2.98.0
+CORE_SHA := $(shell git -C "$(CORE_REPO)" rev-parse --short "$(CORE_BRANCH)^{commit}" 2>/dev/null)
 # A checkout of that core, outside the repo, for its web UI (the daemon embeds it).
 CORE_DIR ?= $(or $(XDG_CACHE_HOME),$(HOME)/.cache)/pdo-ide/core-$(CORE_SHA)
 PDO_FRONTEND_DIST ?= $(CORE_DIR)/frontend/dist
 
 # What `scoped` compares the working tree with.
-BASE ?= integration/IIP-1-ide-lite
+BASE ?= main
 PORT ?=
 
 help:

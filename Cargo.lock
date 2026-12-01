@@ -2209,7 +2209,7 @@ dependencies = [
 [[package]]
 name = "pdo-daemon"
 version = "2.98.0"
-source = "git+https://github.com/mlasfargues/prompt-driven-orchestrator?branch=integration%2FIIP-1-ide-lite#3e1c74cdef415d04fc02f294699fbf8ad6aa571e"
+source = "git+https://github.com/Loulen/prompt-driven-orchestrator?tag=v2.98.0#8f2da8114f8e409ec69c5569ad632ffb0e0094c2"
 dependencies = [
  "anyhow",
  "axum",
@@ -2261,7 +2261,7 @@ dependencies = [
 [[package]]
 name = "pdo-extension-api"
 version = "0.38.0"
-source = "git+https://github.com/mlasfargues/prompt-driven-orchestrator?branch=integration%2FIIP-1-ide-lite#3e1c74cdef415d04fc02f294699fbf8ad6aa571e"
+source = "git+https://github.com/Loulen/prompt-driven-orchestrator?tag=v2.98.0#8f2da8114f8e409ec69c5569ad632ffb0e0094c2"
 dependencies = [
  "axum",
  "serde",
@@ -2272,7 +2272,7 @@ dependencies = [
 [[package]]
 name = "pdo-harness"
 version = "2.98.0"
-source = "git+https://github.com/mlasfargues/prompt-driven-orchestrator?branch=integration%2FIIP-1-ide-lite#3e1c74cdef415d04fc02f294699fbf8ad6aa571e"
+source = "git+https://github.com/Loulen/prompt-driven-orchestrator?tag=v2.98.0#8f2da8114f8e409ec69c5569ad632ffb0e0094c2"
 dependencies = [
  "aho-corasick",
  "pdo-kernel",
@@ -2297,7 +2297,7 @@ dependencies = [
 [[package]]
 name = "pdo-kernel"
 version = "2.98.0"
-source = "git+https://github.com/mlasfargues/prompt-driven-orchestrator?branch=integration%2FIIP-1-ide-lite#3e1c74cdef415d04fc02f294699fbf8ad6aa571e"
+source = "git+https://github.com/Loulen/prompt-driven-orchestrator?tag=v2.98.0#8f2da8114f8e409ec69c5569ad632ffb0e0094c2"
 dependencies = [
  "chrono",
  "form_urlencoded",
@@ -2311,7 +2311,7 @@ dependencies = [
 [[package]]
 name = "pdo-pipeline"
 version = "2.98.0"
-source = "git+https://github.com/mlasfargues/prompt-driven-orchestrator?branch=integration%2FIIP-1-ide-lite#3e1c74cdef415d04fc02f294699fbf8ad6aa571e"
+source = "git+https://github.com/Loulen/prompt-driven-orchestrator?tag=v2.98.0#8f2da8114f8e409ec69c5569ad632ffb0e0094c2"
 dependencies = [
  "anyhow",
  "axum",
@@ -2347,7 +2347,7 @@ dependencies = [
 [[package]]
 name = "pdo-platform"
 version = "2.98.0"
-source = "git+https://github.com/mlasfargues/prompt-driven-orchestrator?branch=integration%2FIIP-1-ide-lite#3e1c74cdef415d04fc02f294699fbf8ad6aa571e"
+source = "git+https://github.com/Loulen/prompt-driven-orchestrator?tag=v2.98.0#8f2da8114f8e409ec69c5569ad632ffb0e0094c2"
 dependencies = [
  "anyhow",
  "axum",
@@ -2373,7 +2373,7 @@ dependencies = [
 [[package]]
 name = "pdo-review"
 version = "2.98.0"
-source = "git+https://github.com/mlasfargues/prompt-driven-orchestrator?branch=integration%2FIIP-1-ide-lite#3e1c74cdef415d04fc02f294699fbf8ad6aa571e"
+source = "git+https://github.com/Loulen/prompt-driven-orchestrator?tag=v2.98.0#8f2da8114f8e409ec69c5569ad632ffb0e0094c2"
 dependencies = [
  "anyhow",
  "axum",
@@ -2395,7 +2395,7 @@ dependencies = [
 [[package]]
 name = "pdo-run"
 version = "2.98.0"
-source = "git+https://github.com/mlasfargues/prompt-driven-orchestrator?branch=integration%2FIIP-1-ide-lite#3e1c74cdef415d04fc02f294699fbf8ad6aa571e"
+source = "git+https://github.com/Loulen/prompt-driven-orchestrator?tag=v2.98.0#8f2da8114f8e409ec69c5569ad632ffb0e0094c2"
 dependencies = [
  "anyhow",
  "axum",
@@ -2430,7 +2430,7 @@ dependencies = [
 [[package]]
 name = "pdo-sandbox"
 version = "2.98.0"
-source = "git+https://github.com/mlasfargues/prompt-driven-orchestrator?branch=integration%2FIIP-1-ide-lite#3e1c74cdef415d04fc02f294699fbf8ad6aa571e"
+source = "git+https://github.com/Loulen/prompt-driven-orchestrator?tag=v2.98.0#8f2da8114f8e409ec69c5569ad632ffb0e0094c2"
 dependencies = [
  "anyhow",
  "axum",
@@ -2450,7 +2450,7 @@ dependencies = [
 [[package]]
 name = "pdo-session"
 version = "2.98.0"
-source = "git+https://github.com/mlasfargues/prompt-driven-orchestrator?branch=integration%2FIIP-1-ide-lite#3e1c74cdef415d04fc02f294699fbf8ad6aa571e"
+source = "git+https://github.com/Loulen/prompt-driven-orchestrator?tag=v2.98.0#8f2da8114f8e409ec69c5569ad632ffb0e0094c2"
 dependencies = [
  "anyhow",
  "axum",
@@ -2474,7 +2474,7 @@ dependencies = [
 [[package]]
 name = "pdo-settings"
 version = "2.98.0"
-source = "git+https://github.com/mlasfargues/prompt-driven-orchestrator?branch=integration%2FIIP-1-ide-lite#3e1c74cdef415d04fc02f294699fbf8ad6aa571e"
+source = "git+https://github.com/Loulen/prompt-driven-orchestrator?tag=v2.98.0#8f2da8114f8e409ec69c5569ad632ffb0e0094c2"
 dependencies = [
  "anyhow",
  "axum",
@@ -2504,7 +2504,7 @@ dependencies = [
 [[package]]
 name = "pdo-skill"
 version = "2.98.0"
-source = "git+https://github.com/mlasfargues/prompt-driven-orchestrator?branch=integration%2FIIP-1-ide-lite#3e1c74cdef415d04fc02f294699fbf8ad6aa571e"
+source = "git+https://github.com/Loulen/prompt-driven-orchestrator?tag=v2.98.0#8f2da8114f8e409ec69c5569ad632ffb0e0094c2"
 dependencies = [
  "anyhow",
  "axum",
@@ -2528,7 +2528,7 @@ dependencies = [
 [[package]]
 name = "pdo-stats"
 version = "2.98.0"
-source = "git+https://github.com/mlasfargues/prompt-driven-orchestrator?branch=integration%2FIIP-1-ide-lite#3e1c74cdef415d04fc02f294699fbf8ad6aa571e"
+source = "git+https://github.com/Loulen/prompt-driven-orchestrator?tag=v2.98.0#8f2da8114f8e409ec69c5569ad632ffb0e0094c2"
 dependencies = [
  "anyhow",
  "axum",
@@ -2553,7 +2553,7 @@ dependencies = [
 [[package]]
 name = "pdo-telemetry"
 version = "2.98.0"
-source = "git+https://github.com/mlasfargues/prompt-driven-orchestrator?branch=integration%2FIIP-1-ide-lite#3e1c74cdef415d04fc02f294699fbf8ad6aa571e"
+source = "git+https://github.com/Loulen/prompt-driven-orchestrator?tag=v2.98.0#8f2da8114f8e409ec69c5569ad632ffb0e0094c2"
 dependencies = [
  "async-trait",
  "axum",
@@ -2578,7 +2578,7 @@ dependencies = [
 [[package]]
 name = "pdo-trigger"
 version = "2.98.0"
-source = "git+https://github.com/mlasfargues/prompt-driven-orchestrator?branch=integration%2FIIP-1-ide-lite#3e1c74cdef415d04fc02f294699fbf8ad6aa571e"
+source = "git+https://github.com/Loulen/prompt-driven-orchestrator?tag=v2.98.0#8f2da8114f8e409ec69c5569ad632ffb0e0094c2"
 dependencies = [
  "anyhow",
  "axum",
@@ -2608,7 +2608,7 @@ dependencies = [
 [[package]]
 name = "pdo-workspace"
 version = "2.98.0"
-source = "git+https://github.com/mlasfargues/prompt-driven-orchestrator?branch=integration%2FIIP-1-ide-lite#3e1c74cdef415d04fc02f294699fbf8ad6aa571e"
+source = "git+https://github.com/Loulen/prompt-driven-orchestrator?tag=v2.98.0#8f2da8114f8e409ec69c5569ad632ffb0e0094c2"
 dependencies = [
  "anyhow",
  "axum",

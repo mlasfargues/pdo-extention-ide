@@ -9,3 +9,6 @@ worktree. Vocabulaire : [`CONTEXT.md`](CONTEXT.md) ; décisions : [`docs/adr/`](
   Feature Paths ([`docs/agents/run-scenario.md`](docs/agents/run-scenario.md)).
 
 `make help` liste les commandes (`make fast`, `make scoped`, `make dev-daemon`).
+
+CI (`.github/workflows/ci.yml`, sur chaque PR et sur `main`) : lint et tests de l'UI, lint et tests
+Rust de `pdo-ext-ide`, puis build du daemon de dev contre le tag du core déclaré dans `Cargo.toml`.
